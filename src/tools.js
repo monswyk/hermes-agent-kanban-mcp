@@ -1,0 +1,142 @@
+// Tool handlers: every tool maps onto exactly one real hermes subcommand
+// (verified against `hermes kanban --help`) or a read-only store query.
+
+import {
+  assertProfile,
+  assertId,
+  assertSessionId,
+  assertStatus,
+  assertText,
+  assertRequiredText,
+  SET_STATUSES,
+  LIST_STATUSES,
+  TITLE_MAX,
+  TEXT_MAX,
+  ValidationError
+} from "./validate.js";
+import { kanbanCall } from "./hermes.js";
+import { listSessions, readSession } from "./sessions.js";
+
+function checkProfile(cfg, profile) {
+  assertProfile(profile);
+  if (!cfg.profiles.has(profile)) {
+    throw new ValidationError(
+      `profile '${profile}' is not in the HKM_PROFILES allow-list`
+    );
+  }
+  return profile;
+}
+
+function hermesError(res) {
+  const detail = res.kind === "exit" ? res.stderr : res.message;
+  return { ok: false, error: `hermes ${res.kind === "exit" ? "failed" : res.kind}: ${detail}` };
+}
+
+function parseOrText(stdout) {
+  const trimmed = String(stdout ?? "").trim();
+  try {
+    return { ok: true, data: JSON.parse(trimmed) };
+  } catch {
+    return { ok: true, text: trimmed };
+  }
+}
+
+// kanban_set_status -> real subcommands. There is no hermes subcommand that
+// moves an arbitrary card back to 'todo'; that case errors out explicitly.
+const STATUS_COMMANDS = {
+  done: (id) => ["complete", id],
+  blocked: (id) => ["block", id],
+  review: (id) => ["request-review", id],
+  ready: (id) => ["promote", id]
+};
+
+export function buildTools(cfg) {
+  return {
+    async kanban_list(args) {
+      const profile = checkProfile(cfg, args.profil);
+      if (args.status !== undefined) assertStatus(args.status, LIST_STATUSES);
+      const sub = ["list", "--json"];
+      if (args.status !== undefined) sub.push("--status", args.status);
+      const res = await kanbanCall(cfg, profile, sub);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    async kanban_get(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const res = await kanbanCall(cfg, profile, ["show", id, "--json"]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    async kanban_create(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const title = assertRequiredText(args.titel, TITLE_MAX, "titel");
+      const body = assertText(args.beschreibung, TEXT_MAX, "beschreibung");
+      if (args.zugewiesen_an !== undefined) assertProfile(args.zugewiesen_an);
+      const parents = args.eltern ?? [];
+      if (!Array.isArray(parents)) throw new ValidationError("eltern must be an array of task ids");
+      parents.forEach((p) => assertId(p, "eltern"));
+
+      const sub = ["create", title];
+      if (body !== undefined) sub.push("--body", body);
+      if (args.zugewiesen_an !== undefined) sub.push("--assignee", args.zugewiesen_an);
+      for (const p of parents) sub.push("--parent", p);
+      sub.push("--json");
+
+      const res = await kanbanCall(cfg, profile, sub);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    async kanban_link(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const parentId = assertId(args.eltern_id, "eltern_id");
+      const childId = assertId(args.kind_id, "kind_id");
+      const res = await kanbanCall(cfg, profile, ["link", parentId, childId]);
+      return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
+    },
+
+    async kanban_comment(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const text = assertRequiredText(args.text, TEXT_MAX, "text");
+      const res = await kanbanCall(cfg, profile, ["comment", id, text]);
+      return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
+    },
+
+    async kanban_set_status(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      assertStatus(args.status, SET_STATUSES);
+      if (args.status === "todo") {
+        return {
+          ok: false,
+          error:
+            "hermes has no subcommand to move a card back to 'todo'; supported targets: ready (promote), review (request-review), done (complete), blocked (block)"
+        };
+      }
+      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id));
+      return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
+    },
+
+    async sessions_list(args) {
+      const profile = checkProfile(cfg, args.profil);
+      try {
+        return { ok: true, data: listSessions(cfg, profile, args.limit) };
+      } catch (err) {
+        if (err instanceof ValidationError) throw err;
+        return { ok: false, error: String(err.message ?? err) };
+      }
+    },
+
+    async session_read(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const sessionId = assertSessionId(args.session_id);
+      try {
+        return { ok: true, data: readSession(cfg, profile, sessionId, args.letzte_n) };
+      } catch (err) {
+        if (err instanceof ValidationError) throw err;
+        return { ok: false, error: String(err.message ?? err) };
+      }
+    }
+  };
+}

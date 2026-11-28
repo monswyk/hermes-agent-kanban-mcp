@@ -1,0 +1,108 @@
+// The only place Hermes is invoked: child_process.execFile, never a shell.
+
+import { execFile } from "node:child_process";
+import { HERMES_OUT_MAX } from "./validate.js";
+
+export function truncate(text, max) {
+  if (typeof text !== "string") return "";
+  if (text.length <= max) return text;
+  return `${text.slice(0, max)}\n[gekürzt]`;
+}
+
+// Hermes error texts are returned unchanged, except lines that point at SSH
+// or private-key material. Environment values are never included anywhere.
+const KEY_PATH_RE = /(\.ssh\b|id_ed25519|identityfile|private key)/i;
+
+export function sanitizeError(text) {
+  return truncate(
+    String(text ?? "")
+      .split("\n")
+      .map((line) => (KEY_PATH_RE.test(line) ? "[redacted]" : line))
+      .join("\n"),
+    HERMES_OUT_MAX
+  ).trim();
+}
+
+// Env passed to hermes: PATH and HOME only, plus HERMES_HOME when (and only
+// when) the operator explicitly configured HKM_HERMES_HOME — some installs
+// need it to resolve `-p <profile>`. Nothing else is ever forwarded.
+function childEnv(cfg) {
+  const env = {};
+  if (process.env.PATH !== undefined) env.PATH = process.env.PATH;
+  if (process.env.HOME !== undefined) env.HOME = process.env.HOME;
+  if (cfg.hermesHome) env.HERMES_HOME = cfg.hermesHome;
+  return env;
+}
+
+/**
+ * Run `hermes -p <profile> <args...>` without a shell.
+ * Resolves to { ok, stdout, stderr, code, kind } — never rejects.
+ */
+export function runHermes(cfg, profile, args) {
+  const argv = ["-p", profile, ...args];
+  return new Promise((resolve) => {
+    execFile(
+      cfg.hermesBin,
+      argv,
+      {
+        timeout: cfg.timeoutMs,
+        maxBuffer: 8 * 1024 * 1024,
+        env: childEnv(cfg),
+        shell: false,
+        encoding: "utf8"
+      },
+      (error, stdout, stderr) => {
+        const out = truncate(stdout ?? "", HERMES_OUT_MAX);
+        const err = truncate(stderr ?? "", HERMES_OUT_MAX);
+        if (!error) {
+          resolve({ ok: true, stdout: out, stderr: err, code: 0 });
+          return;
+        }
+        if (error.code === "ETIMEDOUT" || (error.killed && error.signal)) {
+          resolve({
+            ok: false,
+            kind: "timeout",
+            stdout: out,
+            stderr: err,
+            message: `hermes timed out after ${cfg.timeoutMs} ms`
+          });
+          return;
+        }
+        if (error.code === "ENOENT") {
+          resolve({
+            ok: false,
+            kind: "spawn",
+            stdout: out,
+            stderr: err,
+            message: `could not start hermes binary: ${cfg.hermesBin}`
+          });
+          return;
+        }
+        if (String(error.code ?? "").includes("MAXBUFFER")) {
+          resolve({
+            ok: false,
+            kind: "too_large",
+            stdout: out,
+            stderr: err,
+            message: "hermes output exceeded the buffer limit"
+          });
+          return;
+        }
+        resolve({
+          ok: false,
+          kind: "exit",
+          code: error.code ?? null,
+          stdout: out,
+          stderr: sanitizeError(stderr || error.message)
+        });
+      }
+    );
+  });
+}
+
+// Shared helper: run a kanban subcommand and shape the result for tools.
+export async function kanbanCall(cfg, profile, subArgs) {
+  const res = await runHermes(cfg, profile, ["kanban", ...subArgs]);
+  if (!res.ok) return res;
+  return res;
+}

@@ -1,0 +1,21 @@
+{
+  "name": "hermes-agent-kanban-mcp",
+  "version": "0.1.0",
+  "description": "MCP server (stdio) that exposes Hermes Agent kanban boards and session history to MCP clients such as Claude Desktop.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "hermes-agent-kanban-mcp": "src/index.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25.76"
+  }
+}

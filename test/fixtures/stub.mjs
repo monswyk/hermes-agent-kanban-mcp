@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// Hermes stand-in for tests. Behaviour is chosen by the file name so no extra
+// environment variables are needed (runHermes only forwards PATH and HOME).
+import path from "node:path";
+
+const mode = path.basename(process.argv[1]).replace(/^stub-|\.mjs$/g, "");
+const args = process.argv.slice(2);
+
+if (mode === "echo") {
+  console.log(JSON.stringify({ argv: args, envKeys: Object.keys(process.env).sort() }));
+} else if (mode === "big") {
+  process.stdout.write("x".repeat(60001));
+} else if (mode === "sleep") {
+  setTimeout(() => console.log("late"), 5000);
+} else if (mode === "fail") {
+  console.error("boom: simulated failure");
+  process.exit(3);
+} else if (mode === "sanitize") {
+  console.error("normal error line");
+  console.error("IdentityFile /some/secret-dir/id_ed25519 refused");
+  console.error("another normal line");
+  process.exit(4);
+} else if (mode === "kanban") {
+  if (args.includes("list")) {
+    console.log(JSON.stringify([{ id: "t_1", title: "One", status: "ready" }]));
+  } else if (args.includes("show")) {
+    const idx = args.indexOf("show");
+    console.log(
+      JSON.stringify({
+        task: { id: args[idx + 1], title: "One", status: "ready" },
+        parents: ["t_p"],
+        children: [],
+        comments: [{ author: "a", body: "b" }],
+        events: []
+      })
+    );
+  } else if (args.includes("create")) {
+    console.log(JSON.stringify({ id: "t_new", argv: args }));
+  } else {
+    console.log(`stub ok ${JSON.stringify(args)}`);
+  }
+} else {
+  console.error(`unknown stub mode: ${mode}`);
+  process.exit(9);
+}
