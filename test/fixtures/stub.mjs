@@ -25,9 +25,11 @@ if (mode === "echo") {
     console.log(JSON.stringify([{ id: "t_1", title: "One", status: "ready" }]));
   } else if (args.includes("show")) {
     const idx = args.indexOf("show");
+    // The id is the first non-option token after "show" ("--json", "--" precede it).
+    const id = args.slice(idx + 1).find((a) => !a.startsWith("-"));
     console.log(
       JSON.stringify({
-        task: { id: args[idx + 1], title: "One", status: "ready" },
+        task: { id, title: "One", status: "ready" },
         parents: ["t_p"],
         children: [],
         comments: [{ author: "a", body: "b" }],

@@ -47,11 +47,11 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible
 
 | Tool                | Arguments                                              | Maps to                                        |
 | ------------------- | ------------------------------------------------------ | ---------------------------------------------- |
-| `kanban_list`       | `profil`, `status?`                                    | `kanban list --json [--status …]`              |
-| `kanban_get`        | `profil`, `id`                                         | `kanban show <id> --json` (task, comments, parents/children, events) |
-| `kanban_create`     | `profil`, `titel`, `beschreibung?`, `zugewiesen_an?`, `eltern?` | `kanban create <title> [--body …] [--assignee …] [--parent …]* --json` |
-| `kanban_link`       | `profil`, `eltern_id`, `kind_id`                       | `kanban link <parent> <child>`                 |
-| `kanban_comment`    | `profil`, `id`, `text`                                 | `kanban comment <id> <text>`                   |
+| `kanban_list`       | `profil`, `status?`                                    | `kanban list [--status=…] --json`              |
+| `kanban_get`        | `profil`, `id`                                         | `kanban show --json -- <id>` (task, comments, parents/children, events) |
+| `kanban_create`     | `profil`, `titel`, `beschreibung?`, `zugewiesen_an?`, `eltern?` | `kanban create [--body=…] [--assignee=…] [--parent=…]* --json -- <title>` |
+| `kanban_link`       | `profil`, `eltern_id`, `kind_id`                       | `kanban link -- <parent> <child>`              |
+| `kanban_comment`    | `profil`, `id`, `text`                                 | `kanban comment -- <id> <text>`                |
 | `kanban_set_status` | `profil`, `id`, `status` (`todo`,`ready`,`review`,`done`,`blocked`) | ready→`promote`, review→`request-review`, done→`complete`, blocked→`block`; **`todo` is rejected** (hermes has no subcommand for it) |
 | `sessions_list`     | `profil`, `limit?` (default 20, max 200)               | read-only query of the profile's session store: id, source, start, last activity, first task line |
 | `session_read`      | `profil`, `session_id`, `letzte_n?` (default 5, max 100) | read-only query: last N messages as `{role, text, time}`; each message truncated at 20 000 characters |
@@ -60,10 +60,18 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible
 
 - **Allow-list gate.** Every tool takes a `profil` argument that must appear in
   `HKM_PROFILES`. Without that variable the server does not start at all.
-- **Strict validation.** Profiles and ids match `^[A-Za-z0-9_-]{1,64}$`
-  (session ids up to 128 characters because real Hermes session ids are longer);
-  statuses are checked against fixed lists; texts are capped (title 200,
-  description/comment 10 000 characters).
+- **Strict validation.** Profiles and ids match
+  `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (session ids up to 128 characters because
+  real Hermes session ids are longer); statuses are checked against fixed lists;
+  texts are capped (title 200, description/comment 10 000 characters). A value
+  that starts with `-` (`--help`, `--json`, `-x`) is never a valid id, profile or
+  session id and is rejected before anything is invoked.
+- **No option injection.** Values are handed to the hermes CLI so that they can
+  never be mistaken for flags: every option with a value travels as one single
+  argument (`--body=…`, `--assignee=…`, `--status=…`, `--parent=…`), and free
+  text (a task title, a comment body) is placed after a literal `--`, which the
+  parser treats as "end of options". A title such as `--help` therefore arrives
+  as a plain value. Empty titles/comments are rejected.
 - **No shell.** Hermes is invoked exclusively via `execFile` with an argv
   array. An argument like `"; rm -rf …"` stays a single inert string token.
 - **Environment isolation.** Child processes receive only `PATH` and `HOME` —
@@ -124,10 +132,12 @@ npm test
 ```
 
 Uses `node:test`; hermes is replaced by a stub binary wired in via
-`HKM_HERMES_BIN`. The suite covers the allow-list gate, every validation rule,
-the status mapping, output truncation at 50 000 characters, timeouts, proof that
-`execFile` without a shell neutralizes injection attempts, each tool against
-stubbed output, and an end-to-end MCP handshake over stdio.
+`HKM_HERMES_BIN`. The suite covers the allow-list gate, every validation rule
+(including ids that try to start with `-`), the exact argv each tool builds
+(options as `--name=value`, free text after `--`), the status mapping, output
+truncation at 50 000 characters, timeouts, proof that `execFile` without a shell
+neutralizes injection attempts, each tool against stubbed output, and an
+end-to-end MCP handshake over stdio.
 
 ## License
 

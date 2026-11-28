@@ -12,13 +12,28 @@ test("execFile without shell: arguments arrive verbatim as single tokens", async
   const res = await runHermes(cfgEcho, "alpha", [
     "kanban",
     "comment",
+    "--",
     "t_1",
     "; rm -rf /tmp/hkm-canary"
   ]);
   assert.equal(res.ok, true);
   const parsed = JSON.parse(res.stdout);
-  assert.deepEqual(parsed.argv, ["-p", "alpha", "kanban", "comment", "t_1", "; rm -rf /tmp/hkm-canary"]);
+  assert.deepEqual(parsed.argv, ["-p", "alpha", "kanban", "comment", "--", "t_1", "; rm -rf /tmp/hkm-canary"]);
   assert.ok(fs.existsSync(canary), "canary file must survive the injection attempt");
+});
+
+test("a leading-dash value survives as one token after '--'", async () => {
+  const res = await runHermes(cfgEcho, "alpha", [
+    "kanban",
+    "create",
+    "--body=--json",
+    "--json",
+    "--",
+    "--help"
+  ]);
+  assert.equal(res.ok, true);
+  const parsed = JSON.parse(res.stdout);
+  assert.deepEqual(parsed.argv, ["-p", "alpha", "kanban", "create", "--body=--json", "--json", "--", "--help"]);
 });
 
 test("only PATH and HOME are forwarded to hermes", async () => {

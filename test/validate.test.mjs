@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   assertProfile,
   assertId,
+  assertSessionId,
   assertStatus,
   assertText,
   assertRequiredText,
@@ -14,9 +15,11 @@ import {
 test("profile pattern accepts and rejects", () => {
   assert.equal(assertProfile("alpha"), "alpha");
   assert.equal(assertProfile("proj-x_2"), "proj-x_2");
-  for (const bad of ["", "a b", "a.b", "../x", "ä", "x".repeat(65), null, 7]) {
+  for (const bad of ["", "a b", "a.b", "../x", "ä", "x".repeat(65), null, 7, "--help", "-x", "-"]) {
     assert.throws(() => assertProfile(bad), ValidationError);
   }
+  // A leading underscore is explicitly allowed by the rule set.
+  assert.equal(assertProfile("_x"), "_x");
 });
 
 test("id pattern accepts and rejects", () => {
@@ -24,6 +27,25 @@ test("id pattern accepts and rejects", () => {
   for (const bad of ["", "t 1", "t;rm", "t/../x", "x".repeat(65)]) {
     assert.throws(() => assertId(bad), ValidationError);
   }
+});
+
+test("ids and profiles must not start with '-' (argv option injection)", () => {
+  // A leading '-' would reach hermes as an option: "--help" prints help,
+  // "-x" errors out, and a value passed as a separate pair is swallowed.
+  for (const bad of ["--help", "--json", "-1", "-", "-x"]) {
+    assert.throws(() => assertId(bad), ValidationError);
+    assert.throws(() => assertProfile(bad), ValidationError);
+    assert.throws(() => assertSessionId(bad), ValidationError);
+  }
+  // First character must be a letter, digit or underscore; '-' is fine later.
+  assert.equal(assertId("t_1"), "t_1");
+  assert.equal(assertId("9x-y"), "9x-y");
+});
+
+test("session id pattern: leading '_' allowed by rule set, length capped at 128", () => {
+  assert.equal(assertSessionId("local-" + "a".repeat(64)).length, 70);
+  assert.equal(assertSessionId("_lead").length, 5);
+  assert.throws(() => assertSessionId("s".repeat(129)), ValidationError);
 });
 
 test("set-status list is exactly the five fixed statuses", () => {

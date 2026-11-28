@@ -1,10 +1,13 @@
 // Validation rules shared by every tool. All inputs are checked here before
 // they ever reach a child process or the session store.
 
-export const PROFILE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// Every id-like value must start with a letter, digit or underscore: a leading
+// "-" would reach hermes' argv as an option (e.g. "--help", "--json") and be
+// parsed as a flag instead of a value. Length limits are unchanged.
+export const PROFILE_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
+export const ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 // Real Hermes session ids are longer than task ids (e.g. "local-" + 64 hex).
-export const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+export const SESSION_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
 
 // Statuses kanban_set_status may move a card to (fixed list).
 export const SET_STATUSES = ["todo", "ready", "review", "done", "blocked"];
@@ -35,21 +38,21 @@ function fail(message) {
 
 export function assertProfile(value) {
   if (typeof value !== "string" || !PROFILE_RE.test(value)) {
-    fail("profil must match ^[A-Za-z0-9_-]{1,64}$");
+    fail("profil must match ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$");
   }
   return value;
 }
 
 export function assertId(value, label = "id") {
   if (typeof value !== "string" || !ID_RE.test(value)) {
-    fail(`${label} must match ^[A-Za-z0-9_-]{1,64}$`);
+    fail(`${label} must match ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`);
   }
   return value;
 }
 
 export function assertSessionId(value) {
   if (typeof value !== "string" || !SESSION_ID_RE.test(value)) {
-    fail("session_id must match ^[A-Za-z0-9_-]{1,128}$");
+    fail("session_id must match ^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$");
   }
   return value;
 }

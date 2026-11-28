@@ -44,19 +44,30 @@ function parseOrText(stdout) {
 // kanban_set_status -> real subcommands. There is no hermes subcommand that
 // moves an arbitrary card back to 'todo'; that case errors out explicitly.
 const STATUS_COMMANDS = {
-  done: (id) => ["complete", id],
-  blocked: (id) => ["block", id],
-  review: (id) => ["request-review", id],
-  ready: (id) => ["promote", id]
+  done: (id) => ["complete", "--", id],
+  blocked: (id) => ["block", "--", id],
+  review: (id) => ["request-review", "--", id],
+  ready: (id) => ["promote", "--", id]
 };
+
+// Options are always passed as a single token "--name=value": with a separate
+// pair, a value that starts with "-" is read by argparse as an option
+// ("expected one argument") instead of as the value. Free-text positionals
+// (title, comment body) go after a literal "--", which argparse treats as the
+// end of options and strips — verified against `hermes kanban show --help`
+// and the parser tree in hermes_cli/kanban_parser.py.
+function opt(name, value) {
+  return `--${name}=${value}`;
+}
 
 export function buildTools(cfg) {
   return {
     async kanban_list(args) {
       const profile = checkProfile(cfg, args.profil);
       if (args.status !== undefined) assertStatus(args.status, LIST_STATUSES);
-      const sub = ["list", "--json"];
-      if (args.status !== undefined) sub.push("--status", args.status);
+      const sub = ["list"];
+      if (args.status !== undefined) sub.push(opt("status", args.status));
+      sub.push("--json");
       const res = await kanbanCall(cfg, profile, sub);
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
@@ -64,7 +75,7 @@ export function buildTools(cfg) {
     async kanban_get(args) {
       const profile = checkProfile(cfg, args.profil);
       const id = assertId(args.id, "id");
-      const res = await kanbanCall(cfg, profile, ["show", id, "--json"]);
+      const res = await kanbanCall(cfg, profile, ["show", "--json", "--", id]);
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
 
@@ -72,16 +83,17 @@ export function buildTools(cfg) {
       const profile = checkProfile(cfg, args.profil);
       const title = assertRequiredText(args.titel, TITLE_MAX, "titel");
       const body = assertText(args.beschreibung, TEXT_MAX, "beschreibung");
-      if (args.zugewiesen_an !== undefined) assertProfile(args.zugewiesen_an);
+      if (args.zugewiesen_an !== undefined) assertId(args.zugewiesen_an, "zugewiesen_an");
       const parents = args.eltern ?? [];
       if (!Array.isArray(parents)) throw new ValidationError("eltern must be an array of task ids");
       parents.forEach((p) => assertId(p, "eltern"));
 
-      const sub = ["create", title];
-      if (body !== undefined) sub.push("--body", body);
-      if (args.zugewiesen_an !== undefined) sub.push("--assignee", args.zugewiesen_an);
-      for (const p of parents) sub.push("--parent", p);
+      const sub = ["create"];
+      if (body !== undefined) sub.push(opt("body", body));
+      if (args.zugewiesen_an !== undefined) sub.push(opt("assignee", args.zugewiesen_an));
+      for (const p of parents) sub.push(opt("parent", p));
       sub.push("--json");
+      sub.push("--", title);
 
       const res = await kanbanCall(cfg, profile, sub);
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
@@ -91,7 +103,7 @@ export function buildTools(cfg) {
       const profile = checkProfile(cfg, args.profil);
       const parentId = assertId(args.eltern_id, "eltern_id");
       const childId = assertId(args.kind_id, "kind_id");
-      const res = await kanbanCall(cfg, profile, ["link", parentId, childId]);
+      const res = await kanbanCall(cfg, profile, ["link", "--", parentId, childId]);
       return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
     },
 
@@ -99,7 +111,7 @@ export function buildTools(cfg) {
       const profile = checkProfile(cfg, args.profil);
       const id = assertId(args.id, "id");
       const text = assertRequiredText(args.text, TEXT_MAX, "text");
-      const res = await kanbanCall(cfg, profile, ["comment", id, text]);
+      const res = await kanbanCall(cfg, profile, ["comment", "--", id, text]);
       return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
     },
 
