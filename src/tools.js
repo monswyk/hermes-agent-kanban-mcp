@@ -12,17 +12,21 @@ import {
   LIST_STATUSES,
   TITLE_MAX,
   TEXT_MAX,
+  PROFILE_RE,
   ValidationError
 } from "./validate.js";
 import { kanbanCall } from "./hermes.js";
 import { listSessions, readSession } from "./sessions.js";
+import { listProfiles, profileExists } from "./profiles.js";
 
+// Profile gate for every tool call: the name must pass the pattern (so it can
+// never reach hermes' argv as an option) and the profile must exist right now in
+// the configured Hermes home. There is no allow-list and nothing cached at start:
+// a profile created later is usable without restarting the server.
 function checkProfile(cfg, profile) {
   assertProfile(profile);
-  if (!cfg.profiles.has(profile)) {
-    throw new ValidationError(
-      `profile '${profile}' is not in the HKM_PROFILES allow-list`
-    );
+  if (!profileExists(cfg, profile)) {
+    throw new ValidationError(`unknown profile '${profile}'`);
   }
   return profile;
 }
@@ -149,6 +153,11 @@ export function buildTools(cfg) {
         if (err instanceof ValidationError) throw err;
         return { ok: false, error: String(err.message ?? err) };
       }
+    },
+
+    // Read-only discovery: which profiles exist right now. No hermes call.
+    async profiles_list() {
+      return { ok: true, data: { profiles: listProfiles(cfg, PROFILE_RE) } };
     }
   };
 }

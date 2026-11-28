@@ -1,20 +1,14 @@
-// Startup configuration. The server refuses to start without an explicit
-// profile allow-list in HKM_PROFILES.
+// Startup configuration. There is no profile configuration at startup: the
+// client names the profile in every tool call and its existence is checked
+// per call against the Hermes home below.
 
 import path from "node:path";
 import os from "node:os";
 
 export const DEFAULT_TIMEOUT_MS = 30000;
 
-function splitList(raw) {
-  return String(raw ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-}
-
-// Resolve the Hermes home root that holds `state.db` (default profile) and
-// `profiles/<name>/state.db` (named profiles).
+// Resolve the Hermes home root that holds `state.db` (profile "default", which
+// IS this root) and `profiles/<name>/state.db` (named profiles).
 function resolveHermesRoot(env) {
   const explicit = env.HKM_HERMES_HOME;
   if (explicit && String(explicit).trim()) return path.resolve(String(explicit).trim());
@@ -32,13 +26,6 @@ function resolveHermesRoot(env) {
 }
 
 export function loadConfig(env = process.env) {
-  const profiles = splitList(env.HKM_PROFILES);
-  if (profiles.length === 0) {
-    throw new Error(
-      "HKM_PROFILES is empty or not set. Set it to a comma-separated allow-list of Hermes profiles this server may touch. Refusing to start."
-    );
-  }
-
   let timeoutMs = DEFAULT_TIMEOUT_MS;
   if (env.HKM_TIMEOUT_MS !== undefined && String(env.HKM_TIMEOUT_MS).trim() !== "") {
     const parsed = Number(env.HKM_TIMEOUT_MS);
@@ -53,7 +40,6 @@ export function loadConfig(env = process.env) {
     : null;
 
   return {
-    profiles: new Set(profiles),
     hermesBin: (env.HKM_HERMES_BIN && String(env.HKM_HERMES_BIN).trim()) || "hermes",
     timeoutMs,
     // Only an explicitly configured home is ever forwarded to the hermes

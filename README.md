@@ -16,7 +16,8 @@ gap:
 
 - Node.js **>= 22.5** (uses the built-in `node:sqlite` module)
 - Hermes Agent CLI installed and working (`hermes --version`)
-- At least one Hermes profile you are willing to expose
+- The Hermes profiles you want to drive must exist in the Hermes home — that is
+  the only gate; there is no list of profiles to configure up front
 
 ## Installation
 
@@ -35,13 +36,20 @@ All configuration happens through environment variables:
 
 | Variable          | Required | Default    | Meaning                                                                                   |
 | ----------------- | -------- | ---------- | ----------------------------------------------------------------------------------------- |
-| `HKM_PROFILES`    | **yes**  | –          | Comma-separated allow-list of Hermes profiles this server may touch. Empty/unset → the server refuses to start. |
 | `HKM_HERMES_BIN`  | no       | `hermes`   | Path to the hermes binary.                                                                 |
-| `HKM_HERMES_HOME` | no       | auto-detect | Hermes home root that contains `state.db` (default profile) and `profiles/<name>/state.db`. Used for session reads; when set, it is also passed to hermes child processes as `HERMES_HOME` (some installs need this to resolve `-p <profile>`). |
+| `HKM_HERMES_HOME` | no       | auto-detect | Hermes home root: it holds `state.db` (profile `default`) and `profiles/<name>/state.db` (named profiles). Used for session reads; when set, it is also passed to hermes child processes as `HERMES_HOME` (some installs need this to resolve `-p <profile>`). |
 | `HKM_TIMEOUT_MS`  | no       | `30000`    | Timeout per hermes invocation (100–600000 ms).                                             |
 
 Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible
 `HERMES_HOME` of the running process → `~/.hermes`.
+
+**The profile is not configured at all.** Every tool call carries a `profil`
+argument and the server acts on that profile's kanban. On each call it checks
+that the name is well-formed and that the profile really exists in the Hermes
+home, exactly as hermes itself decides (`profiles/<name>` directory with an
+identity marker and no delete tombstone; `default` is the root itself). A profile
+created after the server started is usable immediately — no restart, no
+reconfiguration. `profiles_list` shows what currently exists.
 
 ## Tools
 
@@ -55,11 +63,16 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible
 | `kanban_set_status` | `profil`, `id`, `status` (`todo`,`ready`,`review`,`done`,`blocked`) | ready→`promote`, review→`request-review`, done→`complete`, blocked→`block`; **`todo` is rejected** (hermes has no subcommand for it) |
 | `sessions_list`     | `profil`, `limit?` (default 20, max 200)               | read-only query of the profile's session store: id, source, start, last activity, first task line |
 | `session_read`      | `profil`, `session_id`, `letzte_n?` (default 5, max 100) | read-only query: last N messages as `{role, text, time}`; each message truncated at 20 000 characters |
+| `profiles_list`     | –                                                      | read-only listing of the profiles that exist in the Hermes home (`default` plus every live `profiles/<name>`); no hermes call |
 
 ## Security model
 
-- **Allow-list gate.** Every tool takes a `profil` argument that must appear in
-  `HKM_PROFILES`. Without that variable the server does not start at all.
+- **Profile exists, per call.** Every tool takes a `profil` argument. The name is
+  checked against the pattern below and then against the filesystem: it must be a
+  profile that actually exists in the Hermes home (`default` = the root itself).
+  A name that fails either check returns `unknown profile '<name>'` and hermes is
+  never invoked. There is no allow-list to maintain and nothing to restart when a
+  new profile appears — but equally, no profile can be reached before it exists.
 - **Strict validation.** Profiles and ids match
   `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (session ids up to 128 characters because
   real Hermes session ids are longer); statuses are checked against fixed lists;
@@ -100,7 +113,6 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible
       "command": "node",
       "args": ["/absolute/path/to/hermes-agent-kanban-mcp/src/index.js"],
       "env": {
-        "HKM_PROFILES": "myprofile,workprofile",
         "HKM_HERMES_BIN": "hermes"
       }
     }
@@ -115,13 +127,20 @@ If your Hermes home is not `~/.hermes`, add `"HKM_HERMES_HOME": "/path/to/hermes
 - `kanban_set_status` cannot set `todo`: no hermes subcommand moves an existing
   card back to todo. The tool rejects it with an explanatory error instead of
   inventing a workaround.
-- Board selection is not exposed: tools operate on the profile's currently
-  active board (see `hermes kanban boards list/switch`).
+- Board selection is not exposed, and there is nothing to expose: hermes keeps
+  its boards **in the shared Hermes root** (`kanban/boards`, active slug in
+  `kanban/current`), deliberately not per profile. Every tool call therefore
+  works on the one currently active board, whichever profile it names — switching
+  a board (`hermes kanban boards switch`) changes it for all profiles at once.
+- Profile names are matched exactly as given. The hermes CLI lower-cases its
+  `-p` argument; this server does not, so `Alpha` is refused unless a profile by
+  that exact name exists (fail closed rather than guessing).
 - `complete` is called without `--result/--summary`; use `kanban_comment` to
   record outcomes before closing a card.
 - Session reading depends on the current Hermes store layout (`sessions` and
-  `messages` tables in `<home>/profiles/<name>/state.db`). Missing optional
-  columns are probed, but a future schema redesign may need an update.
+  `messages` tables in `profiles/<name>/state.db`, or `state.db` in the root for
+  profile `default`). Missing optional columns are probed, but a future schema
+  redesign may need an update.
 - Opening a WAL-mode store read-only requires its `-shm` file to be present —
   true for any live Hermes install.
 
@@ -132,12 +151,15 @@ npm test
 ```
 
 Uses `node:test`; hermes is replaced by a stub binary wired in via
-`HKM_HERMES_BIN`. The suite covers the allow-list gate, every validation rule
-(including ids that try to start with `-`), the exact argv each tool builds
-(options as `--name=value`, free text after `--`), the status mapping, output
-truncation at 50 000 characters, timeouts, proof that `execFile` without a shell
-neutralizes injection attempts, each tool against stubbed output, and an
-end-to-end MCP handshake over stdio.
+`HKM_HERMES_BIN`, and profiles are plain directories with an identity marker
+inside a temporary Hermes home. The suite covers startup without any profile
+configuration, the per-call existence rule (marker required, tombstone excluded,
+`default` = the root itself, a profile created after startup usable immediately),
+every validation rule (including ids that try to start with `-`), the exact argv
+each tool builds (options as `--name=value`, free text after `--`), the status
+mapping, output truncation at 50 000 characters, timeouts, proof that `execFile`
+without a shell neutralizes injection attempts, each tool against stubbed output,
+and an end-to-end MCP handshake over stdio.
 
 ## License
 

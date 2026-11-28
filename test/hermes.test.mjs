@@ -37,18 +37,18 @@ test("a leading-dash value survives as one token after '--'", async () => {
 });
 
 test("only PATH and HOME are forwarded to hermes", async () => {
-  process.env.HKM_PROFILES = "leak-me";
+  process.env.HKM_LEAK_CANARY = "leak-me";
   process.env.HERMES_HOME = "/leak/home";
   try {
     const res = await runHermes(cfgEcho, "alpha", ["kanban", "list"]);
     const parsed = JSON.parse(res.stdout);
     assert.ok(parsed.envKeys.includes("PATH"));
     assert.ok(parsed.envKeys.includes("HOME"));
-    for (const leaked of ["HKM_PROFILES", "HERMES_HOME"]) {
+    for (const leaked of ["HKM_LEAK_CANARY", "HERMES_HOME"]) {
       assert.ok(!parsed.envKeys.includes(leaked), `${leaked} must not be forwarded`);
     }
   } finally {
-    delete process.env.HKM_PROFILES;
+    delete process.env.HKM_LEAK_CANARY;
     delete process.env.HERMES_HOME;
   }
 });

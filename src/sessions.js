@@ -8,14 +8,17 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { MSG_TEXT_MAX, assertInt } from "./validate.js";
 import { truncate } from "./hermes.js";
+import { profileHome } from "./profiles.js";
 
 export const DEFAULT_LIST_LIMIT = 20;
 export const MAX_LIST_LIMIT = 200;
 export const DEFAULT_LAST_N = 5;
 export const MAX_LAST_N = 100;
 
+// Same resolution as the per-call profile check: "default" is the Hermes root
+// itself (its store is <root>/state.db), named profiles live under profiles/.
 export function storePath(cfg, profile) {
-  return path.join(cfg.hermesRoot, "profiles", profile, "state.db");
+  return path.join(profileHome(cfg, profile), "state.db");
 }
 
 function columnsOf(db, table) {

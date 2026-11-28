@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { buildTools } from "../src/tools.js";
-import { makeStore } from "./helpers.mjs";
+import { storePath } from "../src/sessions.js";
+import { makeStore, makeRootStore, makeHermesRoot, addProfile } from "./helpers.mjs";
 
 const LONG = "L".repeat(20001);
 
@@ -24,8 +26,10 @@ function fixtureCfg() {
       { session_id: "s_new", role: "tool", content: null, timestamp: 2100 }
     ]
   });
+  // gamma exists as a profile (identity marker) but has no session store at all.
+  addProfile(root, "gamma");
   return {
-    cfg: { profiles: new Set(["alpha", "gamma"]), hermesBin: "unused", timeoutMs: 5000, hermesRoot: root },
+    cfg: { hermesBin: "unused", timeoutMs: 5000, hermesRoot: root },
     root
   };
 }
@@ -108,4 +112,27 @@ test("real-length session ids (prefix + 64 hex) pass validation", async () => {
   const res = await tools.session_read({ profil: "alpha", session_id: longId });
   assert.equal(res.ok, false); // not found — but no ValidationError
   assert.match(res.error, /not found/);
+});
+
+test("storePath resolves 'default' to the root store, named profiles under profiles/", () => {
+  const root = makeHermesRoot();
+  assert.equal(storePath({ hermesRoot: root }, "default"), path.join(root, "state.db"));
+  assert.equal(storePath({ hermesRoot: root }, "alpha"), path.join(root, "profiles", "alpha", "state.db"));
+});
+
+test("'default' sessions are read from <root>/state.db", async () => {
+  const root = makeRootStore({
+    sessions: [{ id: "s_root", source: "cli", started_at: 1000, last_activity_at: 1200, message_count: 1 }],
+    messages: [{ session_id: "s_root", role: "user", content: "root line", timestamp: 1001 }]
+  });
+  const tools = buildTools({ hermesBin: "unused", timeoutMs: 5000, hermesRoot: root });
+
+  const res = await tools.sessions_list({ profil: "default" });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.map((s) => s.id), ["s_root"]);
+  assert.equal(res.data[0].first_task_line, "root line");
+
+  const read = await tools.session_read({ profil: "default", session_id: "s_root" });
+  assert.equal(read.ok, true);
+  assert.deepEqual(read.data.messages.map((m) => m.text), ["root line"]);
 });

@@ -9,8 +9,14 @@ import { loadConfig } from "./config.js";
 import { buildTools } from "./tools.js";
 import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES } from "./validate.js";
 
-const profileSchema = z.string().regex(PROFILE_RE).describe("Hermes profile (must be in HKM_PROFILES)");
+const profileSchema = z
+  .string()
+  .regex(PROFILE_RE)
+  .describe("Hermes profile for this call; it must exist in the Hermes home (checked per call, 'default' is the root itself)");
 const idSchema = z.string().regex(ID_RE);
+// The assignee is only checked against the id pattern (as in tools.js): it names a
+// worker/profile inside hermes, and hermes itself decides whether it can be assigned.
+const assigneeSchema = z.string().regex(ID_RE).describe("assignee name (id pattern; hermes validates it)");
 
 const TOOL_DEFS = [
   {
@@ -33,7 +39,7 @@ const TOOL_DEFS = [
       profil: profileSchema,
       titel: z.string().min(1).max(200),
       beschreibung: z.string().max(10000).optional(),
-      zugewiesen_an: profileSchema.optional(),
+      zugewiesen_an: assigneeSchema.optional(),
       eltern: z.array(idSchema).optional()
     }
   },
@@ -68,6 +74,12 @@ const TOOL_DEFS = [
       session_id: z.string().regex(SESSION_ID_RE),
       letzte_n: z.number().int().min(1).max(100).optional()
     }
+  },
+  {
+    name: "profiles_list",
+    description:
+      "List the Hermes profiles that currently exist in the configured Hermes home (read-only, no hermes call). 'default' is the Hermes root itself.",
+    shape: {}
   }
 ];
 
@@ -113,7 +125,7 @@ async function main() {
   const server = createServer(cfg);
   await server.connect(new StdioServerTransport());
   console.error(
-    `hermes-agent-kanban-mcp: serving on stdio (${cfg.profiles.size} profile(s) allowed, hermes bin: ${cfg.hermesBin})`
+    `hermes-agent-kanban-mcp: serving on stdio (profile given per call, hermes bin: ${cfg.hermesBin})`
   );
 }
 

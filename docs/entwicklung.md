@@ -2,10 +2,18 @@
 
 ## Aktueller Stand
 
-v0.1.0 Erstausgabe plus Härtung gegen Werte mit führendem «-»: MCP-Server (stdio)
-für Hermes-Kanban und Sitzungslesung; 8 Werkzeuge, 45 Tests grün.
+v0.1.0 plus Profil pro Aufruf: MCP-Server (stdio) für Hermes-Kanban und
+Sitzungslesung; 9 Werkzeuge, 56 Tests grün. Keine Profil-Allow-List mehr beim
+Start — sie ist durch eine Existenzprüfung bei jedem Aufruf ersetzt.
 
 ## Einträge
+
+### v0.1.0 — Profil pro Aufruf statt Allow-List
+
+- Was: Profil-Allow-List und zugehörige Startprüfung entfernt; src/profiles.js prüft bei jedem Werkzeugaufruf Regex und Existenz (Verzeichnis mit Identitätsmarker, kein Tombstone; «default» = Root selbst); sessions-Laden folgt derselben Auflösung; neues Lese-Werkzeug profiles_list.
+- Warum: Ein Profil soll ohne Neustart und ohne Startkonfiguration nutzbar sein; die Allow-List war ein zweites, leicht veraltetes Bild der Realität.
+- Wichtigste Dateien: src/profiles.js, src/config.js, src/tools.js, src/sessions.js, src/index.js, test/profiles.test.mjs.
+- Testzahl: 56 (vorher 45).
 
 ### v0.1.0 — Härtung: Werte mit führendem «-»
 

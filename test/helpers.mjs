@@ -24,10 +24,7 @@ export function stubBin(dir, mode) {
 }
 
 // Build <root>/profiles/<profile>/state.db with the columns our queries use.
-export function makeStore(profile = "alpha", rows = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hkm-store-"));
-  const dir = path.join(root, "profiles", profile);
-  fs.mkdirSync(dir, { recursive: true });
+function createStoreIn(dir, rows) {
   const db = new DatabaseSync(path.join(dir, "state.db"));
   db.exec(
     `CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL,` +
@@ -49,7 +46,43 @@ export function makeStore(profile = "alpha", rows = {}) {
     insM.run(m.session_id, m.role, m.content, m.timestamp ?? 1000, m._compressed_summary ?? 0);
   }
   db.close();
+}
+
+export function makeStore(profile = "alpha", rows = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hkm-store-"));
+  const dir = path.join(root, "profiles", profile);
+  fs.mkdirSync(dir, { recursive: true });
+  createStoreIn(dir, rows);
   return root;
+}
+
+// The store of profile "default" sits in the Hermes root itself (<root>/state.db).
+export function makeRootStore(rows = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hkm-root-store-"));
+  createStoreIn(root, rows);
+  return root;
+}
+
+// A bare Hermes home root: no profiles yet.
+export function makeHermesRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "hkm-home-"));
+}
+
+// Create <root>/profiles/<name> carrying one identity marker, so it counts as a
+// live profile exactly like in hermes. Pass marker=null for a marker-less shell.
+export function addProfile(root, name, marker = "config.yaml") {
+  const dir = path.join(root, "profiles", name);
+  fs.mkdirSync(dir, { recursive: true });
+  if (marker) fs.writeFileSync(path.join(dir, marker), "# hkm test marker\n");
+  return dir;
+}
+
+// The tombstone `hermes profile delete` leaves beside a removed profile.
+export function addTombstone(root, name) {
+  const file = path.join(root, "profiles", ".deleted", name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "deleted\n");
+  return file;
 }
 
 export function touchCanary() {

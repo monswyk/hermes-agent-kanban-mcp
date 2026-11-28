@@ -3,16 +3,22 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { buildTools } from "../src/tools.js";
 import { ValidationError } from "../src/validate.js";
-import { stageStubs, stubBin, touchCanary } from "./helpers.mjs";
+import { stageStubs, stubBin, touchCanary, makeHermesRoot, addProfile } from "./helpers.mjs";
 
 const dir = stageStubs();
+// The per-call existence check looks at the filesystem: give every fixture a real
+// Hermes home whose profiles/<name> directories carry an identity marker.
+function homeWith(...names) {
+  const root = makeHermesRoot();
+  for (const name of names) addProfile(root, name);
+  return root;
+}
 
-function cfg(mode) {
+function cfg(mode, hermesRoot = homeWith("alpha")) {
   return {
-    profiles: new Set(["alpha"]),
     hermesBin: stubBin(dir, mode),
     timeoutMs: 5000,
-    hermesRoot: "/nonexistent-root"
+    hermesRoot
   };
 }
 
@@ -21,16 +27,48 @@ function parsedText(res) {
   return typeof res.text === "string" ? JSON.parse(res.text) : res.data;
 }
 
-test("allow-list: unknown profile is rejected before any call", async () => {
-  const tools = buildTools(cfg("kanban"));
-  await assert.rejects(() => tools.kanban_list({ profil: "beta" }), ValidationError);
+test("unknown profile is rejected before any hermes call", async () => {
+  // The "fail" stub would answer every call with an error result; a rejection
+  // proves the stub was never started for a profile that does not exist.
+  const tools = buildTools(cfg("fail"));
+  await assert.rejects(() => tools.kanban_list({ profil: "beta" }), /unknown profile 'beta'/);
+  await assert.rejects(() => tools.sessions_list({ profil: "beta" }), /unknown profile 'beta'/);
+});
+
+test("a profile created after startup is usable without restarting the server", async () => {
+  const root = homeWith();
+  const echo = buildTools(cfg("echo", root));
+  await assert.rejects(() => echo.kanban_list({ profil: "late" }), /unknown profile 'late'/);
+
+  addProfile(root, "late");
+  const res = await echo.kanban_list({ profil: "late" });
+  assert.deepEqual(res.data.argv, ["-p", "late", "kanban", "list", "--json"]);
+});
+
+test("'default' works for kanban calls (it is the Hermes root itself)", async () => {
+  const root = homeWith(); // no profiles/default directory exists
+  const echo = buildTools(cfg("echo", root));
+  const res = await echo.kanban_list({ profil: "default" });
+  assert.deepEqual(res.data.argv, ["-p", "default", "kanban", "list", "--json"]);
+
+  const missingRoot = buildTools(cfg("fail", `${root}/absent`));
+  await assert.rejects(() => missingRoot.kanban_list({ profil: "default" }), /unknown profile 'default'/);
 });
 
 test("invalid profile characters are rejected", async () => {
   const tools = buildTools(cfg("kanban"));
-  for (const bad of ["a b", "../x", "", "x".repeat(65), "--help", "-x"]) {
+  for (const bad of ["a b", "../x", "", "x".repeat(65), "--help", "-x", "-", "..", "/", "/etc/passwd"]) {
     await assert.rejects(() => tools.kanban_list({ profil: bad }), ValidationError);
   }
+});
+
+test("profiles_list reports the existing profiles without calling hermes", async () => {
+  const root = homeWith("beta", "alpha");
+  addProfile(root, "ghost", null); // marker-less shell: not a profile
+  const tools = buildTools(cfg("fail", root)); // any hermes call would error out
+  const res = await tools.profiles_list({});
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.profiles, ["default", "alpha", "beta"]);
 });
 
 test("kanban_list builds exact argv and parses JSON output", async () => {
