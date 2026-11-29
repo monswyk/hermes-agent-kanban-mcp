@@ -9,8 +9,18 @@ export const ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 // Real Hermes session ids are longer than task ids (e.g. "local-" + 64 hex).
 export const SESSION_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
 
-// Statuses kanban_set_status may move a card to (fixed list).
-export const SET_STATUSES = ["todo", "ready", "review", "done", "blocked"];
+// Statuses kanban_set_status may move a card to (fixed list). "todo" and
+// "triage" are listed so the handler can reject them with an error that names
+// the real hermes path instead of a bare enum mismatch.
+export const SET_STATUSES = ["todo", "ready", "review", "done", "blocked", "triage"];
+
+// Statuses kanban_create may park a new card in: triage via `--triage`,
+// blocked via `--initial-status=blocked`. "todo" is listed for the same reason
+// as above — hermes has no create flag for it, so the handler explains.
+export const START_STATUSES = ["triage", "blocked", "todo"];
+
+// Workspace kinds kanban_create accepts (`--workspace scratch|worktree|dir:<path>`).
+export const WORKSPACE_KINDS = ["scratch", "worktree", "dir"];
 
 // Statuses `hermes kanban list --status` accepts (taken from its --help).
 export const LIST_STATUSES = [
@@ -27,6 +37,7 @@ export const LIST_STATUSES = [
 
 export const TITLE_MAX = 200;
 export const TEXT_MAX = 10000; // description / comment body
+export const PATH_MAX = 4096; // workspace directory path
 export const HERMES_OUT_MAX = 50000; // per hermes call, stdout and stderr each
 export const MSG_TEXT_MAX = 20000; // per session message
 
@@ -34,6 +45,14 @@ export class ValidationError extends Error {}
 
 function fail(message) {
   throw new ValidationError(message);
+}
+
+// Generic fixed-list check; assertStatus is the status-shaped case of it.
+export function assertChoice(value, allowed, label) {
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    fail(`${label} must be one of: ${allowed.join(", ")}`);
+  }
+  return value;
 }
 
 export function assertProfile(value) {
@@ -58,9 +77,17 @@ export function assertSessionId(value) {
 }
 
 export function assertStatus(value, allowed = SET_STATUSES) {
-  if (typeof value !== "string" || !allowed.includes(value)) {
-    fail(`status must be one of: ${allowed.join(", ")}`);
-  }
+  return assertChoice(value, allowed, "status");
+}
+
+// String-shape checks for a workspace directory path; the existence check runs
+// in tools.js right before the call. Absolute only, no ".." segment anywhere:
+// hermes would otherwise accept paths that climb out of any intended root.
+export function assertWorkspacePath(value, label = "pfad") {
+  if (typeof value !== "string" || value.length === 0) fail(`${label} must be a non-empty string`);
+  if (value.length > PATH_MAX) fail(`${label} exceeds ${PATH_MAX} characters`);
+  if (!value.startsWith("/")) fail(`${label} must be an absolute path`);
+  if (value.split("/").includes("..")) fail(`${label} must not contain '..' segments`);
   return value;
 }
 

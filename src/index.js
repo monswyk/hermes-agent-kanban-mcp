@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { loadConfig } from "./config.js";
 import { buildTools } from "./tools.js";
-import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES } from "./validate.js";
+import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, WORKSPACE_KINDS } from "./validate.js";
 
 const profileSchema = z
   .string()
@@ -35,13 +35,20 @@ const TOOL_DEFS = [
   },
   {
     name: "kanban_create",
-    description: "Create a kanban card (title required; body, assignee and parents optional).",
+    description:
+      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach ('triage' via --triage, 'blocked' via --initial-status=blocked; both work together with an assignee — release later with kanban_set_status ready/promote or kanban_assign). Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required.",
     shape: {
       profil: profileSchema,
       titel: z.string().min(1).max(200),
       beschreibung: z.string().max(10000).optional(),
       zugewiesen_an: assigneeSchema.optional(),
-      eltern: z.array(idSchema).optional()
+      eltern: z.array(idSchema).optional(),
+      startstatus: z.enum(["triage", "blocked", "todo"]).optional()
+        .describe("park the card instead of handing it to the dispatcher; 'todo' is rejected with guidance (hermes has no create flag for it)"),
+      arbeitsbereich: z.enum(WORKSPACE_KINDS).optional()
+        .describe("workspace kind: scratch (throwaway), worktree (git worktree), dir (an existing directory given in pfad)"),
+      pfad: z.string().min(1).max(4096).optional()
+        .describe("absolute path of an existing directory; only with arbeitsbereich 'dir'")
     }
   },
   {
@@ -55,9 +62,26 @@ const TOOL_DEFS = [
     shape: { profil: profileSchema, id: idSchema, text: z.string().min(1).max(10000) }
   },
   {
+    name: "kanban_assign",
+    description:
+      "Assign or reassign a card to a profile without changing its status (pass 'none' as zugewiesen_an to unassign); hermes refuses while the card is running under a claim.",
+    shape: { profil: profileSchema, id: idSchema, zugewiesen_an: assigneeSchema }
+  },
+  {
+    name: "kanban_edit",
+    description:
+      "Replace the title and/or body of an existing card (at least one of the two; works in every non-archived status, so a parked card can be fleshed out before release).",
+    shape: {
+      profil: profileSchema,
+      id: idSchema,
+      titel: z.string().min(1).max(200).optional(),
+      beschreibung: z.string().max(10000).optional()
+    }
+  },
+  {
     name: "kanban_set_status",
     description:
-      "Move a card to another status. Mapping: ready=promote, review=request-review, done=complete, blocked=block. 'todo' is rejected (no hermes subcommand).",
+      "Move a card to another status. Mapping: ready=promote, review=request-review, done=complete, blocked=block. 'todo' and 'triage' are rejected with an error naming the real hermes path (no subcommand for them).",
     shape: { profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES) }
   },
   {
@@ -84,11 +108,18 @@ const TOOL_DEFS = [
   }
 ];
 
+// A tools result carries either `data` or `text`; a content entry whose text is
+// undefined or empty makes MCP clients reject the whole call (-32602), so this
+// always emits exactly one text entry with non-empty text.
 function toResult(result) {
   if (result.ok) {
-    const text =
-      typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2);
-    return { content: [{ type: "text", text }] };
+    let text;
+    if (result.data !== undefined) {
+      text = typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2);
+    } else {
+      text = String(result.text ?? "");
+    }
+    return { content: [{ type: "text", text: text.trim() ? text : "ok" }] };
   }
   return { isError: true, content: [{ type: "text", text: result.error }] };
 }

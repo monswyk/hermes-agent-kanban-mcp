@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.1.0 plus heartbeat-free card reads: MCP server (stdio) for Hermes kanban and session reading; 9 tools, 58 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.1.0 plus parked cards and workspaces: MCP server (stdio) for Hermes kanban and session reading; 11 tools, 68 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.1.0 — Parked creation, workspaces, assign and edit
+
+- What: kanban_create gained startstatus (triage via --triage, blocked via --initial-status=blocked; todo refused with guidance) and arbeitsbereich/pfad (--workspace=scratch|worktree|dir:<abs path>, dir path validated before any spawn); new tools kanban_assign (assign -- id profile, status-preserving) and kanban_edit (edit --title/--body); kanban_set_status now rejects triage as well as todo with the real hermes path named; write tools always return a non-empty text line ("ok: …") when hermes prints nothing.
+- Why: clients must be able to create a card parked out of the dispatcher's reach, flesh it out and release it later; every card previously landed in ready immediately and always in workspace scratch. An empty hermes stdout once produced an invalid MCP result (-32602).
+- Key files: src/validate.js, src/tools.js, src/index.js, test/tools.test.mjs, test/integration.test.mjs, README.md.
+- Tests: 68 (previously 58).
 
 ### v0.1.0 — kanban_get hides heartbeat events by default
 

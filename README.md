@@ -70,7 +70,7 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible `HER
 
 ## Tool reference
 
-Nine tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
+Eleven tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
 
 Common patterns: `profil` always matches `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; task ids match the same pattern; a value that starts with `-` is never a valid name or id.
 
@@ -120,15 +120,18 @@ Returns: one task view (`task`, `latest_summary`, `parents`, `children`, `commen
 
 ### kanban_create
 
-| Argument        | Type     | Required | Limits |
-| --------------- | -------- | -------- | ------ |
-| `profil`        | string   | yes      | as above, must exist |
-| `titel`         | string   | yes      | 1–200 characters |
-| `beschreibung`  | string   | no       | ≤ 10000 characters |
-| `zugewiesen_an` | string   | no       | id pattern; hermes decides whether the name can be assigned |
-| `eltern`        | string[] | no       | each entry matches the id pattern |
+| Argument         | Type     | Required | Limits |
+| ---------------- | -------- | -------- | ------ |
+| `profil`         | string   | yes      | as above, must exist |
+| `titel`          | string   | yes      | 1–200 characters |
+| `beschreibung`   | string   | no       | ≤ 10000 characters |
+| `zugewiesen_an`  | string   | no       | id pattern; hermes decides whether the name can be assigned |
+| `eltern`         | string[] | no       | each entry matches the id pattern |
+| `startstatus`    | string   | no       | one of `triage`, `blocked`, `todo` — parks the new card out of the dispatcher's reach; `todo` is rejected at runtime (see below) |
+| `arbeitsbereich` | string   | no       | one of `scratch`, `worktree`, `dir` — the workspace kind for the worker |
+| `pfad`           | string   | no       | only with `arbeitsbereich: "dir"`: absolute path, no `..` segments, must be an existing directory (checked before hermes runs) |
 
-Hermes command: `hermes -p <profile> kanban create [--body=…] [--assignee=…] [--parent=…]… --json -- <titel>`.
+Hermes command: `hermes -p <profile> kanban create [--body=…] [--assignee=…] [--parent=…]… [--workspace=scratch|worktree|dir:<pfad>] [--triage | --initial-status=blocked] --json -- <titel>`.
 Returns: JSON object of the created task.
 
 ```json
@@ -138,6 +141,10 @@ Returns: JSON object of the created task.
 ```json
 { "id": "t_new", "title": "Write changelog", "status": "ready", "…": "…" }
 ```
+
+**Parked cards — create, flesh out, release.** A card with an assignee normally lands in `ready` and the dispatcher starts it right away. To prepare a card first, park it at creation: `startstatus: "triage"` (hermes `--triage`) or `startstatus: "blocked"` (`--initial-status=blocked`) — both keep the card out of reach even together with an assignee. Flesh it out with `kanban_edit` (title/body can be replaced in every non-archived status) and `kanban_comment`, then release it: `kanban_set_status` to `ready` (hermes `promote` accepts `todo` and `blocked`) or hand it to a worker with `kanban_assign`. A card created with an unfinished parent lands in `todo` on its own and is promoted automatically when the parents complete — that is hermes' only path into `todo`, which is why `startstatus: "todo"` is refused with guidance instead of inventing one.
+
+**Workspaces.** Without `arbeitsbereich` hermes keeps its default (`scratch`; on a project-scoped board the project's worktree). `worktree` asks for a git worktree; this server never sends a path with it because hermes does not expect one there. `dir` runs the worker in an existing directory given via `pfad`.
 
 ### kanban_link
 
@@ -177,16 +184,56 @@ Returns: hermes' stdout line as plain text.
 Comment added to t_1
 ```
 
+### kanban_assign
+
+| Argument        | Type   | Required | Limits |
+| --------------- | ------ | -------- | ------ |
+| `profil`        | string | yes      | as above, must exist |
+| `id`            | string | yes      | id pattern |
+| `zugewiesen_an` | string | yes      | profile name or `'none'` to unassign |
+
+Hermes command: `hermes -p <profile> kanban assign -- <id> <zugewiesen_an>`.
+Assigns or reassigns **without touching the status** — a parked card stays parked. Refused while the card runs under a live claim (hermes rejects it; the error is passed through).
+
+```json
+{ "profil": "default", "id": "t_new", "zugewiesen_an": "worker" }
+```
+
+```text
+Assigned t_new to worker
+```
+
+### kanban_edit
+
+| Argument       | Type   | Required | Limits |
+| -------------- | ------ | -------- | ------ |
+| `profil`       | string | yes      | as above, must exist |
+| `id`           | string | yes      | id pattern |
+| `titel`        | string | no       | 1–200 characters |
+| `beschreibung` | string | no       | ≤ 10000 characters; replaces the whole body (hermes has no append) |
+
+At least one of `titel`/`beschreibung` is required. Hermes command: `hermes -p <profile> kanban edit [--title=…] [--body=…] -- <id>`. Works in every non-archived status — the way to flesh out a parked card before releasing it.
+
+```json
+{ "profil": "default", "id": "t_new", "beschreibung": "Full spec with acceptance criteria." }
+```
+
+```text
+Edited t_new
+```
+
 ### kanban_set_status
 
 | Argument | Type   | Required | Limits |
 | -------- | ------ | -------- | ------ |
 | `profil` | string | yes      | as above, must exist |
 | `id`     | string | yes      | id pattern |
-| `status` | string | yes      | one of `todo`, `ready`, `review`, `done`, `blocked` — but `todo` is rejected at runtime (see below) |
+| `status` | string | yes      | one of `todo`, `ready`, `review`, `done`, `blocked`, `triage` — but `todo` and `triage` are rejected at runtime (see below) |
 
 Hermes command per target: `ready` → `kanban promote -- <id>`, `review` → `kanban request-review -- <id>`, `done` → `kanban complete -- <id>`, `blocked` → `kanban block -- <id>`.
 Returns: hermes' stdout line as plain text.
+
+No subcommand moves an existing card to `todo` or into `triage`, so the tool refuses both with an error naming the real path instead of faking it: park at creation (`kanban_create` with `startstatus`) for triage, link an unfinished parent (hermes parks the child in `todo` itself) — and release parked cards back to `ready`.
 
 ```json
 { "profil": "default", "id": "t_1", "status": "done" }
@@ -258,27 +305,30 @@ Returns: `{profiles: [...]}`.
 
 The argument names of this server are German and must be passed exactly as written — they are part of the tool schema and are not renamed in code. This table maps them to English:
 
-| Argument        | English meaning |
-| --------------- | --------------- |
-| `profil`        | profile         |
-| `titel`         | title           |
-| `beschreibung`  | description     |
-| `zugewiesen_an` | assignee        |
-| `eltern`        | parents         |
-| `eltern_id`     | parent id       |
-| `kind_id`       | child id        |
-| `letzte_n`      | last n          |
+| Argument         | English meaning                                            |
+| ---------------- | ---------------------------------------------------------- |
+| `profil`         | profile                                                    |
+| `titel`          | title                                                      |
+| `beschreibung`   | description                                                |
+| `zugewiesen_an`  | assignee (in `kanban_create`: requested owner; in `kanban_assign`: new owner) |
+| `eltern`         | parents                                                    |
+| `eltern_id`      | parent id                                                  |
+| `kind_id`        | child id                                                   |
+| `letzte_n`       | last n                                                     |
+| `startstatus`    | start status (parking at creation)                         |
+| `arbeitsbereich` | workspace kind                                             |
+| `pfad`           | path                                                       |
 
 All other arguments (`id`, `status`, `text`, `session_id`, `limit`, `heartbeats`) are English already.
 
 ## Security model
 
 - **Profile exists, per call.** Every tool takes a `profil` argument. The name is checked against the pattern and then against the filesystem: it must be a profile that actually exists in the Hermes home (`default` = the root itself). A name that fails either check returns `invalid argument: unknown profile '<name>'` and hermes is never invoked. There is no allow-list to maintain and nothing to restart when a new profile appears — but equally, no profile can be reached before it exists.
-- **Strict validation.** Profiles and ids match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (session ids up to 128 characters because real Hermes session ids are longer); statuses are checked against fixed lists; texts are capped (title 200, description/comment 10000 characters). A value that starts with `-` (`--help`, `--json`, `-x`) is never a valid id, profile or session id and is rejected before anything is invoked.
+- **Strict validation.** Profiles and ids match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (session ids up to 128 characters because real Hermes session ids are longer); statuses are checked against fixed lists; texts are capped (title 200, description/comment 10000 characters). A workspace `pfad` must be absolute, contain no `..` segment and name an existing directory — all checked before hermes is invoked. A value that starts with `-` (`--help`, `--json`, `-x`) is never a valid id, profile or session id and is rejected before anything is invoked.
 - **No option injection.** Values reach the hermes CLI so they can never be mistaken for flags: every option with a value travels as one single argument (`--body=…`, `--assignee=…`, `--status=…`, `--parent=…`), and free text (a task title, a comment body) is placed after a literal `--`, which the parser treats as "end of options". A title such as `--help` therefore arrives as a plain value. Empty titles and comments are rejected.
 - **No shell.** Hermes is invoked exclusively via `execFile` with an argv array (`shell: false`). An argument like `"; rm -rf …"` stays a single inert string token.
 - **Environment isolation.** Child processes receive only `PATH` and `HOME` — plus `HERMES_HOME` if (and only if) the operator explicitly set `HKM_HERMES_HOME`. No other environment variable ever reaches hermes.
-- **No destructive tools.** There is no delete, unlink, archive or gc tool; writes are limited to create, link, comment and the four supported status transitions.
+- **No destructive tools.** There is no delete, unlink, archive or gc tool; writes are limited to create, link, comment, assign, edit (title/body replacement) and the four supported status transitions.
 - **Read-only sessions.** The session store is opened with `readOnly: true` (`SQLITE_OPEN_READONLY`); nothing else in the code base touches files beyond the profile-existence checks.
 - **Bounded output.** Each hermes call is bounded by `HKM_TIMEOUT_MS` (default 30 s) and its stdout/stderr each capped at 50000 characters — a `[truncated]` marker is appended when cutting. Session message text is capped at 20000 characters, and heartbeat events are omitted from card reads by default.
 - **Sanitized errors.** Hermes error texts are returned unchanged except lines that point at SSH or private-key material (replaced with `[redacted]`); environment values are never echoed.
@@ -330,7 +380,9 @@ Optionally, one SSH key can serve several servers: in `authorized_keys`, restric
 
 ## Limitations and honest notes
 
-- `kanban_set_status` cannot set `todo`: no hermes subcommand moves an existing card back to todo. The tool rejects it with an explanatory error instead of inventing a workaround.
+- `kanban_set_status` cannot set `todo` or `triage`: no hermes subcommand moves an existing card into either column (`promote` only accepts `todo`/`blocked` as sources). The tools refuse them with explanatory errors and name the real paths — park at creation via `startstatus`, or link an unfinished parent so hermes parks the child in `todo` itself.
+- Hermes' own triage-fleshing automation (`hermes kanban specify`) drives an auxiliary LLM inside Hermes; it is deliberately not wrapped here. Use `kanban_edit` to write title/body yourself, then release via `ready`.
+- The optional path form of hermes' workspace flag (`worktree:<path>`) is not exposed: `arbeitsbereich: "worktree"` always lets hermes choose the worktree location; only `dir` takes a `pfad`.
 - Board selection is not exposed, and there is nothing to expose: hermes keeps its boards **in the shared Hermes root** (`kanban/boards`, active slug in `kanban/current`), deliberately not per profile. Every tool call therefore works on the one currently active board, whichever profile it names — switching a board (`hermes kanban boards switch`) changes it for all profiles at once.
 - Profile names are matched exactly as given. The hermes CLI normalizes its `-p` argument to lowercase; this server does not, so `Alpha` is refused unless a profile by that exact name exists (fail closed rather than guessing).
 - `complete` is called without `--result/--summary`; use `kanban_comment` to record outcomes before closing a card.
@@ -356,7 +408,7 @@ src/config.js      startup configuration from the environment (no profile config
 src/validate.js    shared validation rules: patterns, status lists, length caps
 src/profiles.js    read-only profile resolution and existence checks
 src/hermes.js      the only place hermes is invoked (execFile, no shell), truncation, error sanitizing
-src/tools.js       nine tool handlers mapping onto hermes subcommands or store queries
+src/tools.js       eleven tool handlers mapping onto hermes subcommands or store queries
 src/sessions.js    read-only SQLite access to the session store
 test/helpers.mjs   staged stub binaries and a fixture session store for tests
 test/fixtures/stub.mjs  single stand-in source; behaviour is chosen by file name
@@ -369,7 +421,7 @@ test/validate.test.mjs  each pattern, list and cap in isolation
 test/integration.test.mjs end-to-end MCP handshake over stdio
 ```
 
-Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **58 tests, 58 pass**. See [docs/development.md](docs/development.md) for the change log.
+Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **68 tests, 68 pass**. See [docs/development.md](docs/development.md) for the change log.
 
 ## License
 

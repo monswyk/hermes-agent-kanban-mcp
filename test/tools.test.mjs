@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { buildTools } from "../src/tools.js";
 import { ValidationError } from "../src/validate.js";
 import { stageStubs, stubBin, touchCanary, makeHermesRoot, addProfile } from "./helpers.mjs";
@@ -179,6 +181,111 @@ test("kanban_create passes a flag-like description as one --body= token", async 
   const idx = res.data.argv.indexOf("--body=--json");
   assert.notEqual(idx, -1);
   assert.equal(res.data.argv[idx + 1], "--json"); // the real --json flag follows
+});
+
+test("kanban_create startstatus parks the card with --triage / --initial-status=blocked", async () => {
+  const echo = buildTools(cfg("echo"));
+  const triage = await echo.kanban_create({ profil: "alpha", titel: "parked", zugewiesen_an: "alpha", startstatus: "triage" });
+  assert.deepEqual(triage.data.argv, [
+    "-p", "alpha", "kanban", "create", "--assignee=alpha", "--triage", "--json", "--", "parked"
+  ]);
+
+  const blocked = await echo.kanban_create({ profil: "alpha", titel: "parked", startstatus: "blocked" });
+  assert.ok(blocked.data.argv.includes("--initial-status=blocked"));
+
+  // 'todo' has no create flag: the call is refused with guidance and hermes
+  // is never started (the fail stub would produce a different error text).
+  const failing = buildTools(cfg("fail"));
+  const todo = await failing.kanban_create({ profil: "alpha", titel: "x", startstatus: "todo" });
+  assert.equal(todo.ok, false);
+  assert.match(todo.error, /'todo'/);
+
+  await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "x", startstatus: "ready" }), ValidationError);
+});
+
+test("kanban_create arbeitsbereich builds the exact --workspace token", async () => {
+  const echo = buildTools(cfg("echo"));
+  const scratch = await echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "scratch" });
+  assert.ok(scratch.data.argv.includes("--workspace=scratch"));
+
+  // Hermes expects no path for worktree, so none is ever sent.
+  const wt = await echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "worktree" });
+  assert.ok(wt.data.argv.includes("--workspace=worktree"));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hkm-ws-"));
+  const asDir = await echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: dir });
+  assert.ok(asDir.data.argv.includes(`--workspace=dir:${dir}`));
+
+  // A path is only expected with 'dir' — with any other kind it is refused.
+  await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "worktree", pfad: dir }), ValidationError);
+  await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "scratch", pfad: dir }), ValidationError);
+
+  // Every 'dir' rejection happens before any hermes call (fail stub errors).
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir" }), ValidationError);
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "relative/path" }), /absolute path/);
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "/opt/data/../etc" }), /\.\./);
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: `${dir}/does-not-exist` }), /does not exist/);
+  const file = path.join(dir, "afile");
+  fs.writeFileSync(file, "x");
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: file }), /not a directory/);
+
+  // A real path with spaces stays one argv token.
+  const spaced = fs.mkdtempSync(path.join(os.tmpdir(), "hkm ws-"));
+  const res = await echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: spaced });
+  assert.ok(res.data.argv.includes(`--workspace=dir:${spaced}`));
+});
+
+test("kanban_assign maps to assign -- <id> <profile>", async () => {
+  const echo = buildTools(cfg("echo"));
+  const res = await echo.kanban_assign({ profil: "alpha", id: "t_1", zugewiesen_an: "beta" });
+  assert.deepEqual(parsedText(res).argv, ["-p", "alpha", "kanban", "assign", "--", "t_1", "beta"]);
+
+  const failing = buildTools(cfg("fail"));
+  for (const bad of ["--help", "-x", "", "bad id"]) {
+    await assert.rejects(() => failing.kanban_assign({ profil: "alpha", id: "t_1", zugewiesen_an: bad }), ValidationError);
+    await assert.rejects(() => failing.kanban_assign({ profil: "alpha", id: bad, zugewiesen_an: "beta" }), ValidationError);
+  }
+});
+
+test("kanban_edit maps to edit --title=/--body= with the id after '--'", async () => {
+  const echo = buildTools(cfg("echo"));
+  const both = await echo.kanban_edit({ profil: "alpha", id: "t_1", titel: "new title", beschreibung: "new body" });
+  assert.deepEqual(parsedText(both).argv, ["-p", "alpha", "kanban", "edit", "--title=new title", "--body=new body", "--", "t_1"]);
+
+  // A flag-like body travels as one --body= token.
+  const onlyBody = await echo.kanban_edit({ profil: "alpha", id: "t_1", beschreibung: "--json" });
+  assert.ok(parsedText(onlyBody).argv.includes("--body=--json"));
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_edit({ profil: "alpha", id: "t_1" }), ValidationError);
+  await assert.rejects(() => failing.kanban_edit({ profil: "alpha", id: "t_1", titel: "" }), ValidationError);
+  await assert.rejects(() => failing.kanban_edit({ profil: "alpha", id: "t_1", titel: "x".repeat(201) }), ValidationError);
+  await assert.rejects(() => failing.kanban_edit({ profil: "alpha", id: "t_1", beschreibung: "y".repeat(10001) }), ValidationError);
+});
+
+test("kanban_set_status rejects triage with the real path named, without calling hermes", async () => {
+  const failing = buildTools(cfg("fail"));
+  const res = await failing.kanban_set_status({ profil: "alpha", id: "t_1", status: "triage" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /'triage'/);
+  assert.match(res.error, /startstatus/);
+});
+
+test("write tools answer with a non-empty text when hermes prints nothing", async () => {
+  const tools = buildTools(cfg("empty"));
+  const cases = [
+    ["kanban_comment", { profil: "alpha", id: "t_1", text: "hi" }, /^ok: comment added to t_1$/],
+    ["kanban_link", { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" }, /^ok: linked t_p -> t_c$/],
+    ["kanban_assign", { profil: "alpha", id: "t_1", zugewiesen_an: "beta" }, /^ok: t_1 assigned to beta$/],
+    ["kanban_edit", { profil: "alpha", id: "t_1", titel: "x" }, /^ok: edited t_1$/],
+    ["kanban_set_status", { profil: "alpha", id: "t_1", status: "done" }, /^ok: t_1 -> done$/]
+  ];
+  for (const [name, args, re] of cases) {
+    const res = await tools[name](args);
+    assert.equal(res.ok, true);
+    assert.match(res.text, re);
+  }
 });
 
 test("kanban_link maps to link <parent> <child>", async () => {

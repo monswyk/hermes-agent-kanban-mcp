@@ -20,6 +20,9 @@ if (mode === "echo") {
   console.error("IdentityFile /some/secret-dir/id_ed25519 refused");
   console.error("another normal line");
   process.exit(4);
+} else if (mode === "empty") {
+  // Success with no stdout at all — like `hermes kanban comment`. The server
+  // must still return one non-empty text entry to the MCP client.
 } else if (mode === "kanban") {
   if (args.includes("list")) {
     console.log(JSON.stringify([{ id: "t_1", title: "One", status: "ready" }]));

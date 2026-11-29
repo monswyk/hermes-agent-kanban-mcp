@@ -5,10 +5,14 @@ import {
   assertId,
   assertSessionId,
   assertStatus,
+  assertChoice,
+  assertWorkspacePath,
   assertText,
   assertRequiredText,
   assertInt,
   SET_STATUSES,
+  START_STATUSES,
+  WORKSPACE_KINDS,
   ValidationError
 } from "../src/validate.js";
 
@@ -48,12 +52,29 @@ test("session id pattern: leading '_' allowed by rule set, length capped at 128"
   assert.throws(() => assertSessionId("s".repeat(129)), ValidationError);
 });
 
-test("set-status list is exactly the five fixed statuses", () => {
-  assert.deepEqual(SET_STATUSES, ["todo", "ready", "review", "done", "blocked"]);
+test("set-status list is exactly the six fixed statuses", () => {
+  assert.deepEqual(SET_STATUSES, ["todo", "ready", "review", "done", "blocked", "triage"]);
   for (const s of SET_STATUSES) assert.equal(assertStatus(s), s);
   for (const bad of ["archived", "running", "TRIAGE", "", "delete"]) {
     assert.throws(() => assertStatus(bad), ValidationError);
   }
+});
+
+test("start-status and workspace lists match what hermes create offers", () => {
+  assert.deepEqual(START_STATUSES, ["triage", "blocked", "todo"]);
+  assert.deepEqual(WORKSPACE_KINDS, ["scratch", "worktree", "dir"]);
+  assert.equal(assertChoice("triage", START_STATUSES, "startstatus"), "triage");
+  for (const bad of ["ready", "running", "", "TRIAGE"]) {
+    assert.throws(() => assertChoice(bad, START_STATUSES, "startstatus"), ValidationError);
+  }
+});
+
+test("workspace path: absolute only, no '..' segments, length capped", () => {
+  assert.equal(assertWorkspacePath("/srv/work/here"), "/srv/work/here");
+  for (const bad of ["relative/path", "./x", "", " ", undefined, null, 7, "/a/../b", "..", "/.."]) {
+    assert.throws(() => assertWorkspacePath(bad), ValidationError);
+  }
+  assert.throws(() => assertWorkspacePath("/a".repeat(3000)), /exceeds/);
 });
 
 test("text limits: title 200, body/comment 10000", () => {

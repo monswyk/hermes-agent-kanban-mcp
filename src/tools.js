@@ -1,13 +1,18 @@
 // Tool handlers: every tool maps onto exactly one real hermes subcommand
 // (verified against `hermes kanban --help`) or a read-only store query.
 
+import { statSync } from "node:fs";
 import {
   assertProfile,
   assertId,
   assertSessionId,
   assertStatus,
+  assertChoice,
+  assertWorkspacePath,
   assertText,
   assertRequiredText,
+  START_STATUSES,
+  WORKSPACE_KINDS,
   SET_STATUSES,
   LIST_STATUSES,
   TITLE_MAX,
@@ -43,6 +48,14 @@ function parseOrText(stdout) {
   } catch {
     return { ok: true, text: trimmed };
   }
+}
+
+// Several hermes write subcommands print nothing on success. Returning an empty
+// string would reach the MCP client as a content entry without usable text
+// (client error -32602), so every write tool falls back to its own "ok" line.
+function okText(res, fallback) {
+  const trimmed = String(res.stdout ?? "").trim();
+  return { ok: true, text: trimmed || fallback };
 }
 
 // kanban_get post-processing: long-running cards accumulate hundreds of
@@ -108,10 +121,56 @@ export function buildTools(cfg) {
       if (!Array.isArray(parents)) throw new ValidationError("eltern must be an array of task ids");
       parents.forEach((p) => assertId(p, "eltern"));
 
+      // Parking: hermes create offers --triage and --initial-status=blocked;
+      // both keep the card out of the dispatcher even with an assignee. There
+      // is no flag for a direct 'todo' — cards with an unfinished parent land
+      // in todo on their own — so that value explains the real path instead.
+      let startstatus;
+      if (args.startstatus !== undefined) {
+        assertChoice(args.startstatus, START_STATUSES, "startstatus");
+        if (args.startstatus === "todo") {
+          return {
+            ok: false,
+            error:
+              "hermes cannot create a card directly in 'todo'; cards created with an unfinished parent land in todo automatically (pass eltern), and startstatus 'triage' or 'blocked' park a card for later release"
+          };
+        }
+        startstatus = args.startstatus;
+      }
+
+      // Workspace: hermes accepts scratch | worktree | dir:<path> as one token.
+      // A path is only expected with 'dir'; with any other kind it is refused
+      // rather than silently dropped. For 'dir' the path must be absolute,
+      // free of '..' segments and an existing directory — checked before the
+      // hermes call so a bad path never spawns anything.
+      let workspaceToken;
+      if (args.arbeitsbereich !== undefined) {
+        assertChoice(args.arbeitsbereich, WORKSPACE_KINDS, "arbeitsbereich");
+        if (args.pfad !== undefined && args.arbeitsbereich !== "dir") {
+          throw new ValidationError("pfad is only used with arbeitsbereich 'dir'");
+        }
+        if (args.arbeitsbereich === "dir") {
+          const p = assertWorkspacePath(args.pfad);
+          let st;
+          try {
+            st = statSync(p);
+          } catch {
+            throw new ValidationError(`pfad '${p}' does not exist as a directory`);
+          }
+          if (!st.isDirectory()) throw new ValidationError(`pfad '${p}' is not a directory`);
+          workspaceToken = `dir:${p}`;
+        } else {
+          workspaceToken = args.arbeitsbereich;
+        }
+      }
+
       const sub = ["create"];
       if (body !== undefined) sub.push(opt("body", body));
       if (args.zugewiesen_an !== undefined) sub.push(opt("assignee", args.zugewiesen_an));
       for (const p of parents) sub.push(opt("parent", p));
+      if (workspaceToken !== undefined) sub.push(opt("workspace", workspaceToken));
+      if (startstatus === "triage") sub.push("--triage");
+      if (startstatus === "blocked") sub.push(opt("initial-status", "blocked"));
       sub.push("--json");
       sub.push("--", title);
 
@@ -124,7 +183,7 @@ export function buildTools(cfg) {
       const parentId = assertId(args.eltern_id, "eltern_id");
       const childId = assertId(args.kind_id, "kind_id");
       const res = await kanbanCall(cfg, profile, ["link", "--", parentId, childId]);
-      return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
+      return res.ok ? okText(res, `ok: linked ${parentId} -> ${childId}`) : hermesError(res);
     },
 
     async kanban_comment(args) {
@@ -132,7 +191,37 @@ export function buildTools(cfg) {
       const id = assertId(args.id, "id");
       const text = assertRequiredText(args.text, TEXT_MAX, "text");
       const res = await kanbanCall(cfg, profile, ["comment", "--", id, text]);
-      return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
+      return res.ok ? okText(res, `ok: comment added to ${id}`) : hermesError(res);
+    },
+
+    // Assign/reassign without touching the status: a parked card keeps its
+    // column. 'none' unassigns (hermes convention). Refused while running
+    // under a claim — hermes itself raises that, surfaced as a plain error.
+    async kanban_assign(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const assignee = assertId(args.zugewiesen_an, "zugewiesen_an");
+      const res = await kanbanCall(cfg, profile, ["assign", "--", id, assignee]);
+      return res.ok ? okText(res, `ok: ${id} assigned to ${assignee}`) : hermesError(res);
+    },
+
+    // Title/body of an existing card; works in every non-archived status, so a
+    // parked card can be fleshed out before it is released. At least one field
+    // must be given — hermes errors on an empty edit, we refuse earlier.
+    async kanban_edit(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const title = args.titel !== undefined ? assertRequiredText(args.titel, TITLE_MAX, "titel") : undefined;
+      const body = assertText(args.beschreibung, TEXT_MAX, "beschreibung");
+      if (title === undefined && body === undefined) {
+        throw new ValidationError("kanban_edit needs at least one of titel/beschreibung");
+      }
+      const sub = ["edit"];
+      if (title !== undefined) sub.push(opt("title", title));
+      if (body !== undefined) sub.push(opt("body", body));
+      sub.push("--", id);
+      const res = await kanbanCall(cfg, profile, sub);
+      return res.ok ? okText(res, `ok: edited ${id}`) : hermesError(res);
     },
 
     async kanban_set_status(args) {
@@ -143,11 +232,18 @@ export function buildTools(cfg) {
         return {
           ok: false,
           error:
-            "hermes has no subcommand to move a card back to 'todo'; supported targets: ready (promote), review (request-review), done (complete), blocked (block)"
+            "hermes has no subcommand to move a card back to 'todo'; supported targets: ready (promote), review (request-review), done (complete), blocked (block) — and unblocking a blocked card lands in todo while an unfinished parent remains"
+        };
+      }
+      if (args.status === "triage") {
+        return {
+          ok: false,
+          error:
+            "hermes has no subcommand to move an existing card into 'triage'; park new cards at creation with kanban_create startstatus='triage'"
         };
       }
       const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id));
-      return res.ok ? { ok: true, text: String(res.stdout).trim() } : hermesError(res);
+      return res.ok ? okText(res, `ok: ${id} -> ${args.status}`) : hermesError(res);
     },
 
     async sessions_list(args) {

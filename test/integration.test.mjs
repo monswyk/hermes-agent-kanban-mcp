@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the nine tools", async () => {
+test("handshake exposes exactly the eleven tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -42,8 +42,10 @@ test("handshake exposes exactly the nine tools", async () => {
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
       [
+        "kanban_assign",
         "kanban_comment",
         "kanban_create",
+        "kanban_edit",
         "kanban_get",
         "kanban_link",
         "kanban_list",
@@ -83,6 +85,95 @@ test("handshake exposes exactly the nine tools", async () => {
       arguments: { profil: "alpha", id: "t_1", status: "archived" }
     });
     assert.equal(badStatus.isError, true);
+  } finally {
+    await client.close();
+  }
+});
+
+test("write tools always return exactly one non-empty text entry over MCP", async () => {
+  // Regression: hermes prints nothing for some write subcommands, and the
+  // server once sent a content entry without text (client error -32602).
+  const root = makeHermesRoot();
+  addProfile(root, "alpha");
+
+  // Stub that answers with its own text.
+  const talking = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
+  try {
+    const commented = await talking.callTool({
+      name: "kanban_comment",
+      arguments: { profil: "alpha", id: "t_1", text: "hello" }
+    });
+    assert.notEqual(commented.isError, true);
+    assert.equal(commented.content.length, 1);
+    assert.equal(commented.content[0].type, "text");
+    assert.match(commented.content[0].text, /stub ok/);
+  } finally {
+    await talking.close();
+  }
+
+  // Stub that succeeds with completely empty output.
+  const silent = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "empty") });
+  try {
+    for (const call of [
+      { name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hello" } },
+      { name: "kanban_assign", arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "beta" } },
+      { name: "kanban_edit", arguments: { profil: "alpha", id: "t_1", titel: "new" } },
+      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } }
+    ]) {
+      const res = await silent.callTool(call);
+      assert.notEqual(res.isError, true, `${call.name} errored`);
+      assert.equal(res.content.length, 1);
+      assert.equal(res.content[0].type, "text");
+      assert.ok(typeof res.content[0].text === "string" && res.content[0].text.trim().length > 0,
+        `${call.name} returned empty text`);
+    }
+  } finally {
+    await silent.close();
+  }
+});
+
+test("parked creation and release build the expected hermes calls over MCP", async () => {
+  const root = makeHermesRoot();
+  addProfile(root, "alpha");
+  const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "echo") });
+  try {
+    // Parked with an assignee: triage keeps the dispatcher away.
+    const parked = await client.callTool({
+      name: "kanban_create",
+      arguments: { profil: "alpha", titel: "later", zugewiesen_an: "alpha", startstatus: "triage" }
+    });
+    assert.notEqual(parked.isError, true);
+    const argv = JSON.parse(parked.content[0].text).argv;
+    assert.ok(argv.includes("--triage"));
+
+    // Flesh out, then release via promote.
+    const edited = await client.callTool({
+      name: "kanban_edit",
+      arguments: { profil: "alpha", id: "t_new", beschreibung: "full spec" }
+    });
+    assert.notEqual(edited.isError, true);
+
+    const released = await client.callTool({
+      name: "kanban_set_status",
+      arguments: { profil: "alpha", id: "t_new", status: "ready" }
+    });
+    assert.notEqual(released.isError, true);
+
+    // A 'dir' workspace with a non-existent path is refused before hermes runs.
+    const badDir = await client.callTool({
+      name: "kanban_create",
+      arguments: { profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "/definitely/not/here" }
+    });
+    assert.equal(badDir.isError, true);
+    assert.match(badDir.content[0].text, /does not exist/);
+
+    // startstatus 'todo' is refused with guidance.
+    const badTodo = await client.callTool({
+      name: "kanban_create",
+      arguments: { profil: "alpha", titel: "t", startstatus: "todo" }
+    });
+    assert.equal(badTodo.isError, true);
+    assert.match(badTodo.content[0].text, /'todo'/);
   } finally {
     await client.close();
   }
