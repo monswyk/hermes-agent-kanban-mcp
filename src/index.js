@@ -36,7 +36,7 @@ const TOOL_DEFS = [
   {
     name: "kanban_create",
     description:
-      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach ('triage' via --triage, 'blocked' via --initial-status=blocked; both work together with an assignee — release later with kanban_set_status ready/promote or kanban_assign). Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required.",
+      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach; both park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released from this server via kanban_set_status ready (hermes promote accepts todo/blocked); a 'triage' card (--triage) has no release path here — hermes refuses to promote it and kanban_assign never changes status, so only hermes' own specifier automation (hermes kanban specify, not wrapped by this server) moves it; pick 'blocked' if you want to release the card yourself. Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required.",
     shape: {
       profil: profileSchema,
       titel: z.string().min(1).max(200),

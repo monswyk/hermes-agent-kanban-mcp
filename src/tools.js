@@ -139,11 +139,15 @@ export function buildTools(cfg) {
       }
 
       // Workspace: hermes accepts scratch | worktree | dir:<path> as one token.
-      // A path is only expected with 'dir'; with any other kind it is refused
-      // rather than silently dropped. For 'dir' the path must be absolute,
-      // free of '..' segments and an existing directory — checked before the
-      // hermes call so a bad path never spawns anything.
+      // A path is only expected with 'dir'; with any other kind — or without
+      // arbeitsbereich at all — it is refused rather than silently dropped.
+      // For 'dir' the path must be absolute, free of '..' segments and an
+      // existing directory — checked before the hermes call so a bad path
+      // never spawns anything.
       let workspaceToken;
+      if (args.pfad !== undefined && args.arbeitsbereich === undefined) {
+        throw new ValidationError("pfad is only used with arbeitsbereich 'dir'");
+      }
       if (args.arbeitsbereich !== undefined) {
         assertChoice(args.arbeitsbereich, WORKSPACE_KINDS, "arbeitsbereich");
         if (args.pfad !== undefined && args.arbeitsbereich !== "dir") {

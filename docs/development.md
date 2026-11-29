@@ -6,6 +6,13 @@ v0.1.0 plus parked cards and workspaces: MCP server (stdio) for Hermes kanban an
 
 ## Entries
 
+### v0.1.0 — Review fix: honest release paths for parked cards
+
+- What: kanban_create's description and the README now name the real release path per park option — `blocked` releases via `kanban_set_status ready` (promote), while a card parked in `triage` can only be moved by hermes' own specifier (`hermes kanban specify`, not wrapped here); `pfad` without `arbeitsbereich` is now refused instead of silently ignored, with one added rejection assertion.
+- Why: three user-facing spots promised "release via ready/assign" for triage cards, but hermes rejects promoting them ("promote only applies to 'todo' or 'blocked'") and assign never changes status (review round 1).
+- Key files: src/index.js, src/tools.js, README.md, test/tools.test.mjs.
+- Tests: 68 (count unchanged; one assertion added).
+
 ### v0.1.0 — Parked creation, workspaces, assign and edit
 
 - What: kanban_create gained startstatus (triage via --triage, blocked via --initial-status=blocked; todo refused with guidance) and arbeitsbereich/pfad (--workspace=scratch|worktree|dir:<abs path>, dir path validated before any spawn); new tools kanban_assign (assign -- id profile, status-preserving) and kanban_edit (edit --title/--body); kanban_set_status now rejects triage as well as todo with the real hermes path named; write tools always return a non-empty text line ("ok: …") when hermes prints nothing.
@@ -33,10 +40,3 @@ v0.1.0 plus parked cards and workspaces: MCP server (stdio) for Hermes kanban an
 - Why: "--help", "-x" or "--json" reached argv unprotected and were read by hermes as an option (abort with "expected one argument").
 - Key files: src/validate.js, src/tools.js, test/tools.test.mjs, test/validate.test.mjs, README.md.
 - Tests: 45 (previously 38).
-
-### v0.1.0 — First release
-
-- What: MCP server with 6 kanban tools (CLI via execFile) and 2 read-only session tools (SQLite read-only).
-- Why: `hermes mcp serve` does not offer kanban/sessions; clients like Claude Desktop should be able to manage cards and read reports.
-- Key files: src/index.js, src/tools.js, src/hermes.js, src/sessions.js, test/.
-- Tests: 38 (node:test, hermes stub via HKM_HERMES_BIN).

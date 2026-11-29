@@ -223,6 +223,8 @@ test("kanban_create arbeitsbereich builds the exact --workspace token", async ()
   // Every 'dir' rejection happens before any hermes call (fail stub errors).
   const failing = buildTools(cfg("fail"));
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir" }), ValidationError);
+  // pfad without arbeitsbereich at all is refused, not silently ignored.
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", pfad: dir }), /only used with arbeitsbereich/);
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "relative/path" }), /absolute path/);
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "/opt/data/../etc" }), /\.\./);
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: `${dir}/does-not-exist` }), /does not exist/);
