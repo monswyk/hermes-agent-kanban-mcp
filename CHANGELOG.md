@@ -8,6 +8,16 @@ The full development history — why each change was made, one entry per change 
 lives in [docs/development.md](docs/development.md) (older entries in
 [docs/development-archive.md](docs/development-archive.md)).
 
+## Unreleased
+
+### Changed
+
+- `zod` raised to ^4.6.7, closing GHSA-mrhx-c7xc-m3w5 (high: memory exhaustion
+  while validating oversized constrained collections). Tool argument validation
+  errors now use zod v4 wording (e.g. "Invalid option: expected one of ..."
+  instead of "Invalid enum value. ..."); the rejection decision, the -32602
+  error code and the advertised tool list are unchanged.
+
 ## 0.1.0 - 2026-11-29
 
 First public release.
