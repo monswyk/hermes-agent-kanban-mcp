@@ -1,0 +1,28 @@
+# Development log
+
+## Current state
+
+v0.1.0 plus profile per call: MCP server (stdio) for Hermes kanban and session reading; 9 tools, 56 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+
+## Entries
+
+### v0.1.0 — Profile per call instead of an allow-list
+
+- What: removed the profile allow-list and its startup check; src/profiles.js now checks the regex and the existence on every tool call (directory with an identity marker, no tombstone; "default" = the root itself); session loading follows the same resolution; new read-only tool profiles_list.
+- Why: a profile should be usable without a restart and without startup configuration; the allow-list was a second, easily outdated picture of reality.
+- Key files: src/profiles.js, src/config.js, src/tools.js, src/sessions.js, src/index.js, test/profiles.test.mjs.
+- Tests: 56 (previously 45).
+
+### v0.1.0 — Hardening: values with a leading "-"
+
+- What: tightened the profile/id/session-id regexes to a leading [A-Za-z0-9_]; options are now passed as a single argument (--body=, --assignee=, --status=, --parent=); free text (title, comment) and ids go after "--"; zugewiesen_an is checked against the id regex.
+- Why: "--help", "-x" or "--json" reached argv unprotected and were read by hermes as an option (abort with "expected one argument").
+- Key files: src/validate.js, src/tools.js, test/tools.test.mjs, test/validate.test.mjs, README.md.
+- Tests: 45 (previously 38).
+
+### v0.1.0 — First release
+
+- What: MCP server with 6 kanban tools (CLI via execFile) and 2 read-only session tools (SQLite read-only).
+- Why: `hermes mcp serve` does not offer kanban/sessions; clients like Claude Desktop should be able to manage cards and read reports.
+- Key files: src/index.js, src/tools.js, src/hermes.js, src/sessions.js, test/.
+- Tests: 38 (node:test, hermes stub via HKM_HERMES_BIN).

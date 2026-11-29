@@ -53,17 +53,17 @@ test("only PATH and HOME are forwarded to hermes", async () => {
   }
 });
 
-test("output truncated at 50000 chars with [gekürzt] marker", async () => {
+test("output truncated at 50000 chars with [truncated] marker", async () => {
   const res = await runHermes({ hermesBin: stubBin(dir, "big"), timeoutMs: 5000 }, "alpha", ["kanban", "list"]);
   assert.equal(res.ok, true);
   assert.ok(res.stdout.startsWith("x".repeat(50000)));
-  assert.ok(res.stdout.endsWith("[gekürzt]"));
-  assert.equal(res.stdout.length, 50000 + "\n[gekürzt]".length);
+  assert.ok(res.stdout.endsWith("[truncated]"));
+  assert.equal(res.stdout.length, 50000 + "\n[truncated]".length);
 });
 
 test("truncate helper keeps short text untouched", () => {
   assert.equal(truncate("short", 10), "short");
-  assert.ok(truncate("abcdefghij", 4).endsWith("[gekürzt]"));
+  assert.ok(truncate("abcdefghij", 4).endsWith("[truncated]"));
 });
 
 test("timeout aborts the call", async () => {

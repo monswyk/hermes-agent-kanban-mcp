@@ -96,8 +96,8 @@ reconfiguration. `profiles_list` shows what currently exists.
 - **Read-only sessions.** The session store is opened `mode=ro`; there is no
   file access anywhere else in the code base.
 - **Bounded output.** Each hermes call is capped at 30 s and its stdout/stderr
-  at 50 000 characters (a `[gekürzt]` marker — German for “truncated” — is
-  appended when cutting). Session message text is capped at 20 000 characters.
+  at 50 000 characters (a `[truncated]` marker is appended when cutting).
+  Session message text is capped at 20 000 characters.
 - **Sanitized errors.** Hermes error texts are returned unchanged except lines
   that point at SSH or private-key material; environment values are never
   echoed.

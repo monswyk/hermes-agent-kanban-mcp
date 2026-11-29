@@ -75,13 +75,13 @@ test("session_read returns last N messages chronologically (default 5)", async (
   assert.deepEqual(two.data.messages.map((m) => m.text), ["m5", ""]);
 });
 
-test("session message text truncated at 20000 chars with [gekürzt]", async () => {
+test("session message text truncated at 20000 chars with [truncated]", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
   const res = await tools.session_read({ profil: "alpha", session_id: "s_new" });
   const toolMsg = res.data.messages.find((m) => m.role === "tool");
   assert.ok(toolMsg.text.startsWith("L".repeat(20000)));
-  assert.ok(toolMsg.text.endsWith("[gekürzt]"));
+  assert.ok(toolMsg.text.endsWith("[truncated]"));
 });
 
 test("unknown session and missing store produce clean errors", async () => {

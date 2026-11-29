@@ -6,7 +6,7 @@ import { HERMES_OUT_MAX } from "./validate.js";
 export function truncate(text, max) {
   if (typeof text !== "string") return "";
   if (text.length <= max) return text;
-  return `${text.slice(0, max)}\n[gekürzt]`;
+  return `${text.slice(0, max)}\n[truncated]`;
 }
 
 // Hermes error texts are returned unchanged, except lines that point at SSH
