@@ -96,17 +96,20 @@ test("write tools always return exactly one non-empty text entry over MCP", asyn
   const root = makeHermesRoot();
   addProfile(root, "alpha");
 
-  // Stub that answers with its own text.
+  // Stub that answers with its own text: normal output passes through unchanged.
   const talking = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
   try {
-    const commented = await talking.callTool({
-      name: "kanban_comment",
-      arguments: { profil: "alpha", id: "t_1", text: "hello" }
-    });
-    assert.notEqual(commented.isError, true);
-    assert.equal(commented.content.length, 1);
-    assert.equal(commented.content[0].type, "text");
-    assert.match(commented.content[0].text, /stub ok/);
+    for (const call of [
+      { name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hello" } },
+      { name: "kanban_link", arguments: { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" } },
+      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } }
+    ]) {
+      const res = await talking.callTool(call);
+      assert.notEqual(res.isError, true, `${call.name} errored`);
+      assert.equal(res.content.length, 1);
+      assert.equal(res.content[0].type, "text");
+      assert.match(res.content[0].text, /^stub ok /, `${call.name} altered normal output`);
+    }
   } finally {
     await talking.close();
   }
@@ -116,6 +119,7 @@ test("write tools always return exactly one non-empty text entry over MCP", asyn
   try {
     for (const call of [
       { name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hello" } },
+      { name: "kanban_link", arguments: { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" } },
       { name: "kanban_assign", arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "beta" } },
       { name: "kanban_edit", arguments: { profil: "alpha", id: "t_1", titel: "new" } },
       { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } }

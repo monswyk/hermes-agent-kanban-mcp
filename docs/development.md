@@ -6,6 +6,13 @@ v0.1.0 plus parked cards and workspaces: MCP server (stdio) for Hermes kanban an
 
 ## Entries
 
+### v0.1.0 — Empty-output guard: kanban_link covered over MCP too
+
+- What: the integration test now drives kanban_link through the silent hermes stub as well (alongside comment/assign/edit/set_status) and checks that normal stub output passes through unchanged for comment, link and set_status; no behaviour change in src — the okText/toResult guard already guarantees one non-empty text entry per call.
+- Why: a card reported the old -32602 "content[0]: expected string at text" symptom again; reproducing with the silent stub against the pre-guard tree confirmed the cause (JSON.stringify(undefined) in toResult), current main answers "ok: …", but kanban_link was missing from the MCP-level empty-output loop.
+- Key files: test/integration.test.mjs.
+- Tests: 68 (count unchanged; two more write tools asserted over MCP).
+
 ### v0.1.0 — Review fix: honest release paths for parked cards
 
 - What: kanban_create's description and the README now name the real release path per park option — `blocked` releases via `kanban_set_status ready` (promote), while a card parked in `triage` can only be moved by hermes' own specifier (`hermes kanban specify`, not wrapped here); `pfad` without `arbeitsbereich` is now refused instead of silently ignored, with one added rejection assertion.
@@ -33,10 +40,3 @@ v0.1.0 plus parked cards and workspaces: MCP server (stdio) for Hermes kanban an
 - Why: a profile should be usable without a restart and without startup configuration; the allow-list was a second, easily outdated picture of reality.
 - Key files: src/profiles.js, src/config.js, src/tools.js, src/sessions.js, src/index.js, test/profiles.test.mjs.
 - Tests: 56 (previously 45).
-
-### v0.1.0 — Hardening: values with a leading "-"
-
-- What: tightened the profile/id/session-id regexes to a leading [A-Za-z0-9_]; options are now passed as a single argument (--body=, --assignee=, --status=, --parent=); free text (title, comment) and ids go after "--"; zugewiesen_an is checked against the id regex.
-- Why: "--help", "-x" or "--json" reached argv unprotected and were read by hermes as an option (abort with "expected one argument").
-- Key files: src/validate.js, src/tools.js, test/tools.test.mjs, test/validate.test.mjs, README.md.
-- Tests: 45 (previously 38).
