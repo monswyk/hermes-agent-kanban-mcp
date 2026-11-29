@@ -2,11 +2,32 @@
   "name": "hermes-agent-kanban-mcp",
   "version": "0.1.0",
   "description": "MCP server (stdio) that exposes Hermes Agent kanban boards and session history to MCP clients such as Claude Desktop.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "hermes-agent",
+    "kanban",
+    "claude-desktop"
+  ],
   "license": "MIT",
+  "author": "Monswyk AG",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/monswyk/hermes-agent-kanban-mcp.git"
+  },
+  "homepage": "https://github.com/monswyk/hermes-agent-kanban-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/monswyk/hermes-agent-kanban-mcp/issues"
+  },
   "type": "module",
   "bin": {
     "hermes-agent-kanban-mcp": "src/index.js"
   },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22.5.0"
   },

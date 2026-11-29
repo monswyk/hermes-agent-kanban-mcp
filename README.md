@@ -426,3 +426,6 @@ Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub bina
 ## License
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Monswyk AG.
+
+Release history: [CHANGELOG.md](CHANGELOG.md).
+Security policy: [SECURITY.md](SECURITY.md).
