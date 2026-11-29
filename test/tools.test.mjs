@@ -226,7 +226,7 @@ test("kanban_create arbeitsbereich builds the exact --workspace token", async ()
   // pfad without arbeitsbereich at all is refused, not silently ignored.
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", pfad: dir }), /only used with arbeitsbereich/);
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "relative/path" }), /absolute path/);
-  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "/opt/data/../etc" }), /\.\./);
+  await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "/path/to/hermes-home/../etc" }), /\.\./);
   await assert.rejects(() => failing.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: `${dir}/does-not-exist` }), /does not exist/);
   const file = path.join(dir, "afile");
   fs.writeFileSync(file, "x");
