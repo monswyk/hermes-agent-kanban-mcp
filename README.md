@@ -1,23 +1,32 @@
 # hermes-agent-kanban-mcp
 
-An MCP (Model Context Protocol) server over **stdio** that makes the
-[hermes-agent](https://github.com/nousresearch/hermes-agent) kanban board and
-session history controllable from any MCP client — for example Claude Desktop.
-The built-in `hermes mcp serve` does not expose these; this bridge fills the
-gap:
+An MCP (Model Context Protocol) server over **stdio** that lets any MCP client read and manage the [hermes-agent](https://github.com/nousresearch/hermes-agent) kanban board and browse its session history.
 
-- **Kanban**: every write goes through the official `hermes` CLI
-  (`hermes -p <profile> kanban …`) via `child_process.execFile` — never a
-  shell, never direct database writes.
-- **Sessions**: read-only. The profile's SQLite session store is opened with
-  `SQLITE_OPEN_READONLY`; nothing is ever written.
+## Contents
+
+- [Why this exists](#why-this-exists)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Tool reference](#tool-reference)
+  - [Argument names](#argument-names)
+- [Security model](#security-model)
+- [Client setup](#client-setup)
+- [Limitations and honest notes](#limitations-and-honest-notes)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [License](#license)
+
+## Why this exists
+
+Hermes' own MCP mode is the `mcp-serve` plugin (`hermes plugins install mcp-serve`, formerly built into core as `hermes mcp serve`). Its catalog entry describes it as messaging-centric — list and read conversations, poll events, send messages, answer approvals — and states that "terminal, file and kanban tools are never exposed". There is therefore no official MCP path to board management. Session browsing in a machine-readable form (listing with metadata, last N messages) is not part of it either. This server fills exactly those two gaps: every kanban write goes through the official `hermes` CLI via `child_process.execFile` — never a shell, never direct database writes — and the session store is opened strictly read-only.
 
 ## Requirements
 
-- Node.js **>= 22.5** (uses the built-in `node:sqlite` module)
+- Node.js **>= 22.5** (uses the built-in `node:sqlite` module; also declared in `package.json` engines)
 - Hermes Agent CLI installed and working (`hermes --version`)
-- The Hermes profiles you want to drive must exist in the Hermes home — that is
-  the only gate; there is no list of profiles to configure up front
+- The Hermes profiles you want to drive must exist in the Hermes home — that is the only gate; there is no list of profiles to configure up front
 
 ## Installation
 
@@ -27,82 +36,256 @@ cd hermes-agent-kanban-mcp
 npm install
 ```
 
-The only runtime dependency is `@modelcontextprotocol/sdk` (plus `zod`, which
-the SDK requires for tool schemas).
+The only runtime dependencies are `@modelcontextprotocol/sdk` and `zod`.
+
+## Quick start
+
+1. Clone and install as above; verify with `node --version` (>= 22.5).
+2. Point an MCP client at the server, for example Claude Desktop (see [Client setup](#client-setup)) or any stdio MCP launcher running `npm start`.
+3. Make the first call — `profiles_list` takes no arguments and returns the profiles that exist right now:
+
+```json
+{}
+```
+
+```json
+{ "profiles": ["default", "researcher-a"] }
+```
+
+If the list is empty or a profile is missing, check `HKM_HERMES_HOME` (see [Configuration](#configuration)).
 
 ## Configuration
 
 All configuration happens through environment variables:
 
-| Variable          | Required | Default    | Meaning                                                                                   |
-| ----------------- | -------- | ---------- | ----------------------------------------------------------------------------------------- |
-| `HKM_HERMES_BIN`  | no       | `hermes`   | Path to the hermes binary.                                                                 |
+| Variable          | Required | Default     | Meaning |
+| ----------------- | -------- | ----------- | ------- |
+| `HKM_HERMES_BIN`  | no       | `hermes`    | Path to the hermes binary used for every `hermes -p <profile> …` call. A bare name must be resolvable in the child's `PATH`. |
 | `HKM_HERMES_HOME` | no       | auto-detect | Hermes home root: it holds `state.db` (profile `default`) and `profiles/<name>/state.db` (named profiles). Used for session reads; when set, it is also passed to hermes child processes as `HERMES_HOME` (some installs need this to resolve `-p <profile>`). |
-| `HKM_TIMEOUT_MS`  | no       | `30000`    | Timeout per hermes invocation (100–600000 ms).                                             |
+| `HKM_TIMEOUT_MS`  | no       | `30000`     | Timeout per hermes invocation. Must be an integer between 100 and 600000; anything else makes the server exit at startup with `HKM_TIMEOUT_MS must be an integer between 100 and 600000`. |
 
-Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible
-`HERMES_HOME` of the running process → `~/.hermes`.
+Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible `HERMES_HOME` of the running process (if it points inside a `profiles/<name>` directory, the parent root is used) → `~/.hermes`.
 
-**The profile is not configured at all.** Every tool call carries a `profil`
-argument and the server acts on that profile's kanban. On each call it checks
-that the name is well-formed and that the profile really exists in the Hermes
-home, exactly as hermes itself decides (`profiles/<name>` directory with an
-identity marker and no delete tombstone; `default` is the root itself). A profile
-created after the server started is usable immediately — no restart, no
-reconfiguration. `profiles_list` shows what currently exists.
+**The profile is not configured at all.** Every tool call carries a `profil` argument and the server acts on that profile's kanban. On each call it checks that the name is well-formed and that the profile really exists in the Hermes home, exactly as hermes itself decides (`profiles/<name>` directory with an identity marker — one of `config.yaml`, `.env`, `SOUL.md`, `profile.yaml`, `auth.json`, `state.db` — and no delete tombstone under `profiles/.deleted/`; `default` is the root itself). A profile created after the server started is usable immediately — no restart, no reconfiguration. `profiles_list` shows what currently exists.
 
-## Tools
+## Tool reference
 
-| Tool                | Arguments                                              | Maps to                                        |
-| ------------------- | ------------------------------------------------------ | ---------------------------------------------- |
-| `kanban_list`       | `profil`, `status?`                                    | `kanban list [--status=…] --json`              |
-| `kanban_get`        | `profil`, `id`, `heartbeats?`                          | `kanban show --json -- <id>` (task, comments, parents/children, events; heartbeat events are omitted by default and their count reported as `heartbeats_omitted`, `heartbeats: true` keeps them) |
-| `kanban_create`     | `profil`, `titel`, `beschreibung?`, `zugewiesen_an?`, `eltern?` | `kanban create [--body=…] [--assignee=…] [--parent=…]* --json -- <title>` |
-| `kanban_link`       | `profil`, `eltern_id`, `kind_id`                       | `kanban link -- <parent> <child>`              |
-| `kanban_comment`    | `profil`, `id`, `text`                                 | `kanban comment -- <id> <text>`                |
-| `kanban_set_status` | `profil`, `id`, `status` (`todo`,`ready`,`review`,`done`,`blocked`) | ready→`promote`, review→`request-review`, done→`complete`, blocked→`block`; **`todo` is rejected** (hermes has no subcommand for it) |
-| `sessions_list`     | `profil`, `limit?` (default 20, max 200)               | read-only query of the profile's session store: id, source, start, last activity, first task line |
-| `session_read`      | `profil`, `session_id`, `letzte_n?` (default 5, max 100) | read-only query: last N messages as `{role, text, time}`; each message truncated at 20 000 characters |
-| `profiles_list`     | –                                                      | read-only listing of the profiles that exist in the Hermes home (`default` plus every live `profiles/<name>`); no hermes call |
+Nine tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
+
+Common patterns: `profil` always matches `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; task ids match the same pattern; a value that starts with `-` is never a valid name or id.
+
+### kanban_list
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`, must exist |
+| `status` | string | no       | one of `archived`, `blocked`, `done`, `ready`, `review`, `running`, `scheduled`, `todo`, `triage` |
+
+Hermes command: `hermes -p <profile> kanban list [--status=<status>] --json`.
+Returns: JSON array of task objects.
+
+```json
+{ "profil": "default", "status": "ready" }
+```
+
+```json
+[ { "id": "t_1", "title": "One", "status": "ready", "…": "…" } ]
+```
+
+### kanban_get
+
+| Argument     | Type    | Required | Limits |
+| ------------ | ------- | -------- | ------ |
+| `profil`     | string  | yes      | as above, must exist |
+| `id`         | string  | yes      | id pattern |
+| `heartbeats` | boolean | no       | default `false` |
+
+Hermes command: `hermes -p <profile> kanban show --json -- <id>`.
+Returns: one task view (`task`, `latest_summary`, `parents`, `children`, `comments`, `events`, `runs`). Heartbeat events are dropped by default and their count reported as `heartbeats_omitted`; `heartbeats: true` keeps hermes' output untouched. A card without heartbeat events is returned unchanged.
+
+```json
+{ "profil": "default", "id": "t_1" }
+```
+
+```json
+{
+  "task": { "id": "t_1", "title": "One", "status": "running", "…": "…" },
+  "parents": ["t_p"],
+  "children": [],
+  "comments": [ { "author": "a", "body": "b" } ],
+  "events": [ { "kind": "created" }, { "kind": "claimed" } ],
+  "heartbeats_omitted": 3
+}
+```
+
+### kanban_create
+
+| Argument        | Type     | Required | Limits |
+| --------------- | -------- | -------- | ------ |
+| `profil`        | string   | yes      | as above, must exist |
+| `titel`         | string   | yes      | 1–200 characters |
+| `beschreibung`  | string   | no       | ≤ 10000 characters |
+| `zugewiesen_an` | string   | no       | id pattern; hermes decides whether the name can be assigned |
+| `eltern`        | string[] | no       | each entry matches the id pattern |
+
+Hermes command: `hermes -p <profile> kanban create [--body=…] [--assignee=…] [--parent=…]… --json -- <titel>`.
+Returns: JSON object of the created task.
+
+```json
+{ "profil": "default", "titel": "Write changelog", "zugewiesen_an": "writer" }
+```
+
+```json
+{ "id": "t_new", "title": "Write changelog", "status": "ready", "…": "…" }
+```
+
+### kanban_link
+
+| Argument    | Type   | Required | Limits |
+| ----------- | ------ | -------- | ------ |
+| `profil`    | string | yes      | as above, must exist |
+| `eltern_id` | string | yes      | id pattern |
+| `kind_id`   | string | yes      | id pattern |
+
+Hermes command: `hermes -p <profile> kanban link -- <eltern_id> <kind_id>`.
+Returns: hermes' stdout line as plain text.
+
+```json
+{ "profil": "default", "eltern_id": "t_p", "kind_id": "t_c" }
+```
+
+```text
+Linked t_p -> t_c
+```
+
+### kanban_comment
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+| `text`   | string | yes      | 1–10000 characters |
+
+Hermes command: `hermes -p <profile> kanban comment -- <id> <text>`.
+Returns: hermes' stdout line as plain text.
+
+```json
+{ "profil": "default", "id": "t_1", "text": "Blocked on API keys." }
+```
+
+```text
+Comment added to t_1
+```
+
+### kanban_set_status
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+| `status` | string | yes      | one of `todo`, `ready`, `review`, `done`, `blocked` — but `todo` is rejected at runtime (see below) |
+
+Hermes command per target: `ready` → `kanban promote -- <id>`, `review` → `kanban request-review -- <id>`, `done` → `kanban complete -- <id>`, `blocked` → `kanban block -- <id>`.
+Returns: hermes' stdout line as plain text.
+
+```json
+{ "profil": "default", "id": "t_1", "status": "done" }
+```
+
+```text
+Completed t_1
+```
+
+### sessions_list
+
+| Argument | Type    | Required | Limits |
+| -------- | ------- | -------- | ------ |
+| `profil` | string  | yes      | as above, must exist |
+| `limit`  | integer | no       | default 20, range 1–200 |
+
+No hermes call: read-only query of the profile's SQLite session store (`state.db`).
+Returns: JSON array of `{id, source, started_at, last_activity_at, first_task_line, message_count}`; timestamps are ISO-8601 seconds, `first_task_line` is the first user line capped at 200 characters.
+
+```json
+{ "profil": "default", "limit": 5 }
+```
+
+```json
+[ { "id": "local-3f2a…", "source": "cli", "started_at": "2026-11-28T21:04:11Z",
+    "last_activity_at": "2026-11-28T22:31:02Z", "first_task_line": "Summarize the log.",
+    "message_count": 42 } ]
+```
+
+### session_read
+
+| Argument     | Type   | Required | Limits |
+| ------------ | ------ | -------- | ------ |
+| `profil`     | string | yes      | as above, must exist |
+| `session_id` | string | yes      | `^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$` (real ids are longer than task ids) |
+| `letzte_n`   | integer| no       | default 5, range 1–100 |
+
+No hermes call: read-only query of the same store.
+Returns: `{session_id, messages}` with each message as `{role, text, time}`; each `text` is truncated at 20000 characters with a `[truncated]` marker appended when cut.
+
+```json
+{ "profil": "default", "session_id": "local-3f2a…", "letzte_n": 2 }
+```
+
+```json
+{
+  "session_id": "local-3f2a…",
+  "messages": [
+    { "role": "user", "text": "Summarize the log.", "time": "2026-11-28T21:04:15Z" },
+    { "role": "assistant", "text": "Three findings…", "time": "2026-11-28T21:04:58Z" }
+  ]
+}
+```
+
+### profiles_list
+
+No arguments. No hermes call: read-only listing of the profiles that exist in the configured Hermes home (`default` plus every live `profiles/<name>`). Names that would not pass the `profil` pattern are skipped because they could never be used in a call.
+Returns: `{profiles: [...]}`.
+
+```json
+{}
+```
+
+```json
+{ "profiles": ["default", "researcher-a"] }
+```
+
+### Argument names
+
+The argument names of this server are German and must be passed exactly as written — they are part of the tool schema and are not renamed in code. This table maps them to English:
+
+| Argument        | English meaning |
+| --------------- | --------------- |
+| `profil`        | profile         |
+| `titel`         | title           |
+| `beschreibung`  | description     |
+| `zugewiesen_an` | assignee        |
+| `eltern`        | parents         |
+| `eltern_id`     | parent id       |
+| `kind_id`       | child id        |
+| `letzte_n`      | last n          |
+
+All other arguments (`id`, `status`, `text`, `session_id`, `limit`, `heartbeats`) are English already.
 
 ## Security model
 
-- **Profile exists, per call.** Every tool takes a `profil` argument. The name is
-  checked against the pattern below and then against the filesystem: it must be a
-  profile that actually exists in the Hermes home (`default` = the root itself).
-  A name that fails either check returns `unknown profile '<name>'` and hermes is
-  never invoked. There is no allow-list to maintain and nothing to restart when a
-  new profile appears — but equally, no profile can be reached before it exists.
-- **Strict validation.** Profiles and ids match
-  `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (session ids up to 128 characters because
-  real Hermes session ids are longer); statuses are checked against fixed lists;
-  texts are capped (title 200, description/comment 10 000 characters). A value
-  that starts with `-` (`--help`, `--json`, `-x`) is never a valid id, profile or
-  session id and is rejected before anything is invoked.
-- **No option injection.** Values are handed to the hermes CLI so that they can
-  never be mistaken for flags: every option with a value travels as one single
-  argument (`--body=…`, `--assignee=…`, `--status=…`, `--parent=…`), and free
-  text (a task title, a comment body) is placed after a literal `--`, which the
-  parser treats as "end of options". A title such as `--help` therefore arrives
-  as a plain value. Empty titles/comments are rejected.
-- **No shell.** Hermes is invoked exclusively via `execFile` with an argv
-  array. An argument like `"; rm -rf …"` stays a single inert string token.
-- **Environment isolation.** Child processes receive only `PATH` and `HOME` —
-  plus `HERMES_HOME` if (and only if) the operator explicitly set
-  `HKM_HERMES_HOME`. No other environment variable ever reaches hermes.
-- **No destructive tools.** There is no delete, unlink, archive or gc tool;
-  writes are limited to create, link, comment and the four supported status
-  transitions.
-- **Read-only sessions.** The session store is opened `mode=ro`; there is no
-  file access anywhere else in the code base.
-- **Bounded output.** Each hermes call is capped at 30 s and its stdout/stderr
-  at 50 000 characters (a `[truncated]` marker is appended when cutting).
-  Session message text is capped at 20 000 characters.
-- **Sanitized errors.** Hermes error texts are returned unchanged except lines
-  that point at SSH or private-key material; environment values are never
-  echoed.
+- **Profile exists, per call.** Every tool takes a `profil` argument. The name is checked against the pattern and then against the filesystem: it must be a profile that actually exists in the Hermes home (`default` = the root itself). A name that fails either check returns `invalid argument: unknown profile '<name>'` and hermes is never invoked. There is no allow-list to maintain and nothing to restart when a new profile appears — but equally, no profile can be reached before it exists.
+- **Strict validation.** Profiles and ids match `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$` (session ids up to 128 characters because real Hermes session ids are longer); statuses are checked against fixed lists; texts are capped (title 200, description/comment 10000 characters). A value that starts with `-` (`--help`, `--json`, `-x`) is never a valid id, profile or session id and is rejected before anything is invoked.
+- **No option injection.** Values reach the hermes CLI so they can never be mistaken for flags: every option with a value travels as one single argument (`--body=…`, `--assignee=…`, `--status=…`, `--parent=…`), and free text (a task title, a comment body) is placed after a literal `--`, which the parser treats as "end of options". A title such as `--help` therefore arrives as a plain value. Empty titles and comments are rejected.
+- **No shell.** Hermes is invoked exclusively via `execFile` with an argv array (`shell: false`). An argument like `"; rm -rf …"` stays a single inert string token.
+- **Environment isolation.** Child processes receive only `PATH` and `HOME` — plus `HERMES_HOME` if (and only if) the operator explicitly set `HKM_HERMES_HOME`. No other environment variable ever reaches hermes.
+- **No destructive tools.** There is no delete, unlink, archive or gc tool; writes are limited to create, link, comment and the four supported status transitions.
+- **Read-only sessions.** The session store is opened with `readOnly: true` (`SQLITE_OPEN_READONLY`); nothing else in the code base touches files beyond the profile-existence checks.
+- **Bounded output.** Each hermes call is bounded by `HKM_TIMEOUT_MS` (default 30 s) and its stdout/stderr each capped at 50000 characters — a `[truncated]` marker is appended when cutting. Session message text is capped at 20000 characters, and heartbeat events are omitted from card reads by default.
+- **Sanitized errors.** Hermes error texts are returned unchanged except lines that point at SSH or private-key material (replaced with `[redacted]`); environment values are never echoed.
 
-## Claude Desktop example
+## Client setup
+
+### Local: Claude Desktop
 
 `claude_desktop_config.json`:
 
@@ -122,45 +305,72 @@ reconfiguration. `profiles_list` shows what currently exists.
 
 If your Hermes home is not `~/.hermes`, add `"HKM_HERMES_HOME": "/path/to/hermes/home"`.
 
-## Limitations and honest notes
+### Remote: Hermes on another machine, server inside a container
 
-- `kanban_set_status` cannot set `todo`: no hermes subcommand moves an existing
-  card back to todo. The tool rejects it with an explanatory error instead of
-  inventing a workaround.
-- Board selection is not exposed, and there is nothing to expose: hermes keeps
-  its boards **in the shared Hermes root** (`kanban/boards`, active slug in
-  `kanban/current`), deliberately not per profile. Every tool call therefore
-  works on the one currently active board, whichever profile it names — switching
-  a board (`hermes kanban boards switch`) changes it for all profiles at once.
-- Profile names are matched exactly as given. The hermes CLI lower-cases its
-  `-p` argument; this server does not, so `Alpha` is refused unless a profile by
-  that exact name exists (fail closed rather than guessing).
-- `complete` is called without `--result/--summary`; use `kanban_comment` to
-  record outcomes before closing a card.
-- Session reading depends on the current Hermes store layout (`sessions` and
-  `messages` tables in `profiles/<name>/state.db`, or `state.db` in the root for
-  profile `default`). Missing optional columns are probed, but a future schema
-  redesign may need an update.
-- Opening a WAL-mode store read-only requires its `-shm` file to be present —
-  true for any live Hermes install.
+The MCP transport is plain stdio, so the client can start the server through SSH and run it inside a Docker container with `docker exec -i` (no port exposed; stdin/stdout travel over the SSH channel):
 
-## Tests
-
-```bash
-npm test
+```json
+{
+  "mcpServers": {
+    "hermes-kanban-remote": {
+      "command": "ssh",
+      "args": [
+        "-T",
+        "user@hermes-host",
+        "docker exec -i -e HKM_HERMES_HOME=/path/to/hermes/home container-name node /path/to/hermes-agent-kanban-mcp/src/index.js"
+      ]
+    }
+  }
+}
 ```
 
-Uses `node:test`; hermes is replaced by a stub binary wired in via
-`HKM_HERMES_BIN`, and profiles are plain directories with an identity marker
-inside a temporary Hermes home. The suite covers startup without any profile
-configuration, the per-call existence rule (marker required, tombstone excluded,
-`default` = the root itself, a profile created after startup usable immediately),
-every validation rule (including ids that try to start with `-`), the exact argv
-each tool builds (options as `--name=value`, free text after `--`), the status
-mapping, output truncation at 50 000 characters, timeouts, proof that `execFile`
-without a shell neutralizes injection attempts, each tool against stubbed output,
-and an end-to-end MCP handshake over stdio.
+`-T` disables pseudo-terminal allocation so the channel stays clean JSON-RPC. The remote command runs through the remote shell, so pass server configuration to the container with `docker exec -e KEY=VALUE …` — a local `"env"` block would only apply to the ssh process itself. All names above are placeholders; substitute your own host, container and paths.
+
+Optionally, one SSH key can serve several servers: in `authorized_keys`, restrict the key line with `command="/path/to/route.sh"` and let that script inspect `$SSH_ORIGINAL_COMMAND` (or a marker argument) to pick which server or container to start. This keeps each client pinned to one entry point while sharing a single key — again, placeholders only; do not reuse names from any real environment in public docs.
+
+## Limitations and honest notes
+
+- `kanban_set_status` cannot set `todo`: no hermes subcommand moves an existing card back to todo. The tool rejects it with an explanatory error instead of inventing a workaround.
+- Board selection is not exposed, and there is nothing to expose: hermes keeps its boards **in the shared Hermes root** (`kanban/boards`, active slug in `kanban/current`), deliberately not per profile. Every tool call therefore works on the one currently active board, whichever profile it names — switching a board (`hermes kanban boards switch`) changes it for all profiles at once.
+- Profile names are matched exactly as given. The hermes CLI normalizes its `-p` argument to lowercase; this server does not, so `Alpha` is refused unless a profile by that exact name exists (fail closed rather than guessing).
+- `complete` is called without `--result/--summary`; use `kanban_comment` to record outcomes before closing a card.
+- Session reading depends on the current Hermes store layout (`sessions` and `messages` tables in `profiles/<name>/state.db`, or `state.db` in the root for profile `default`). Missing optional columns are probed, but a future schema redesign may need an update.
+- Opening a WAL-mode store read-only requires its `-shm` file to be present — true for any live Hermes install.
+
+## Troubleshooting
+
+- **`invalid argument: unknown profile '<name>'`** — the name is well-formed but no such profile exists in the Hermes home right now. Call `profiles_list` to see what does exist, or set `HKM_HERMES_HOME` if the root was auto-detected wrongly.
+- **`invalid argument: …`** — a validation rule rejected the call (pattern, length cap, status list). The message names the offending rule, e.g. `titel exceeds 200 characters`.
+- **`hermes timeout: hermes timed out after <N> ms`** — the hermes invocation exceeded `HKM_TIMEOUT_MS`; raise it if the operation is legitimately slow.
+- **`hermes spawn: could not start hermes binary: <bin>`** — `HKM_HERMES_BIN` points at a missing binary, or a bare name is not on the child's `PATH`. The child receives only `PATH`, `HOME` (and optionally `HERMES_HOME`).
+- **`hermes failed: …`** — hermes exited non-zero; the message carries its sanitized stderr.
+- **`no session store found for profile '<name>'`** / **`session '<id>' not found in store of profile '<profile>'`** — sessions tools read `state.db`; check that the profile has one and that the id is complete.
+- **Server exits at startup on Node.js < 22.5** — `node:sqlite` does not exist there; upgrade Node. An invalid `HKM_TIMEOUT_MS` likewise exits with its rule text.
+- **Startup confirmation line** — a healthy start prints `hermes-agent-kanban-mcp: serving on stdio (profile given per call, hermes bin: …)` on stderr.
+
+## Development
+
+```text
+src/index.js       MCP server entry point: tool schemas, registration, result shaping
+src/config.js      startup configuration from the environment (no profile config)
+src/validate.js    shared validation rules: patterns, status lists, length caps
+src/profiles.js    read-only profile resolution and existence checks
+src/hermes.js      the only place hermes is invoked (execFile, no shell), truncation, error sanitizing
+src/tools.js       nine tool handlers mapping onto hermes subcommands or store queries
+src/sessions.js    read-only SQLite access to the session store
+test/helpers.mjs   staged stub binaries and a fixture session store for tests
+test/fixtures/stub.mjs  single stand-in source; behaviour is chosen by file name
+test/config.test.mjs    environment parsing, timeout bounds, home auto-detection
+test/hermes.test.mjs    argv building, truncation, timeouts, sanitizing, no-shell proof
+test/profiles.test.mjs  existence rules: markers, tombstones, default = root
+test/sessions.test.mjs  store queries against a fixture database
+test/tools.test.mjs     every tool's mapping and return shape against the stub
+test/validate.test.mjs  each pattern, list and cap in isolation
+test/integration.test.mjs end-to-end MCP handshake over stdio
+```
+
+Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **58 tests, 58 pass**. See [docs/development.md](docs/development.md) for the change log.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Monswyk AG.
