@@ -103,6 +103,29 @@ test("kanban_get maps to show --json and returns links + comments", async () => 
   await assert.rejects(() => real.kanban_get({ profil: "alpha", id: "t 1; rm" }), ValidationError);
 });
 
+test("kanban_get omits heartbeat events by default and reports their count", async () => {
+  const real = buildTools(cfg("kanban"));
+  const got = await real.kanban_get({ profil: "alpha", id: "t_hb" });
+  assert.equal(got.ok, true);
+  assert.deepEqual(got.data.events.map((e) => e.kind), ["created", "claimed"]);
+  assert.equal(got.data.heartbeats_omitted, 3);
+  // Everything except the heartbeat events stays exactly as hermes returned it.
+  assert.deepEqual(got.data.task, { id: "t_hb", title: "One", status: "ready" });
+  assert.deepEqual(got.data.parents, ["t_p"]);
+  assert.equal(got.data.comments[0].body, "b");
+
+  const full = await real.kanban_get({ profil: "alpha", id: "t_hb", heartbeats: true });
+  assert.deepEqual(full.data.events.map((e) => e.kind), ["created", "heartbeat", "heartbeat", "heartbeat", "claimed"]);
+  assert.equal(full.data.heartbeats_omitted, undefined);
+});
+
+test("kanban_get response without heartbeat events is unchanged", async () => {
+  const real = buildTools(cfg("kanban"));
+  const got = await real.kanban_get({ profil: "alpha", id: "t_1" });
+  assert.equal(got.data.heartbeats_omitted, undefined);
+  assert.deepEqual(got.data.events.map((e) => e.kind), ["created", "claimed"]);
+});
+
 test("kanban_create maps to create with --body=/--assignee=/--parent= and title after '--'", async () => {
   const echo = buildTools(cfg("echo"));
   const res = await echo.kanban_create({

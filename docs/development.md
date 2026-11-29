@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.1.0 plus profile per call: MCP server (stdio) for Hermes kanban and session reading; 9 tools, 56 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.1.0 plus heartbeat-free card reads: MCP server (stdio) for Hermes kanban and session reading; 9 tools, 58 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.1.0 — kanban_get hides heartbeat events by default
+
+- What: kanban_get drops events with kind "heartbeat" unless the new optional boolean heartbeats=true is passed; when it drops any, the answer carries their count in heartbeats_omitted; everything else (task, comments, links, other events) is untouched.
+- Why: long-running cards accumulate over a hundred heartbeat entries and bloat the answer for an MCP client.
+- Key files: src/tools.js, src/index.js, test/fixtures/stub.mjs, test/tools.test.mjs, README.md.
+- Tests: 58 (previously 56).
 
 ### v0.1.0 — Profile per call instead of an allow-list
 

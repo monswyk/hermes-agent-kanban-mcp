@@ -56,7 +56,7 @@ reconfiguration. `profiles_list` shows what currently exists.
 | Tool                | Arguments                                              | Maps to                                        |
 | ------------------- | ------------------------------------------------------ | ---------------------------------------------- |
 | `kanban_list`       | `profil`, `status?`                                    | `kanban list [--status=…] --json`              |
-| `kanban_get`        | `profil`, `id`                                         | `kanban show --json -- <id>` (task, comments, parents/children, events) |
+| `kanban_get`        | `profil`, `id`, `heartbeats?`                          | `kanban show --json -- <id>` (task, comments, parents/children, events; heartbeat events are omitted by default and their count reported as `heartbeats_omitted`, `heartbeats: true` keeps them) |
 | `kanban_create`     | `profil`, `titel`, `beschreibung?`, `zugewiesen_an?`, `eltern?` | `kanban create [--body=…] [--assignee=…] [--parent=…]* --json -- <title>` |
 | `kanban_link`       | `profil`, `eltern_id`, `kind_id`                       | `kanban link -- <parent> <child>`              |
 | `kanban_comment`    | `profil`, `id`, `text`                                 | `kanban comment -- <id> <text>`                |

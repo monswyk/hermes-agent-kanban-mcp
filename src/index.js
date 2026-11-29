@@ -29,8 +29,9 @@ const TOOL_DEFS = [
   },
   {
     name: "kanban_get",
-    description: "Show one card with its comments, parents/children links and events.",
-    shape: { profil: profileSchema, id: idSchema }
+    description:
+      "Show one card with its comments, parents/children links and events. Heartbeat events are omitted by default; the answer then carries their count in 'heartbeats_omitted'. Pass heartbeats=true for the complete event list.",
+    shape: { profil: profileSchema, id: idSchema, heartbeats: z.boolean().optional() }
   },
   {
     name: "kanban_create",

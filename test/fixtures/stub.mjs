@@ -27,13 +27,15 @@ if (mode === "echo") {
     const idx = args.indexOf("show");
     // The id is the first non-option token after "show" ("--json", "--" precede it).
     const id = args.slice(idx + 1).find((a) => !a.startsWith("-"));
+    // Cards named t_hb carry heartbeat events, like long-running real cards.
+    const heartbeats = id === "t_hb" ? Array.from({ length: 3 }, () => ({ kind: "heartbeat", payload: null })) : [];
     console.log(
       JSON.stringify({
         task: { id, title: "One", status: "ready" },
         parents: ["t_p"],
         children: [],
         comments: [{ author: "a", body: "b" }],
-        events: []
+        events: [{ kind: "created", payload: null }, ...heartbeats, { kind: "claimed", payload: null }]
       })
     );
   } else if (args.includes("create")) {

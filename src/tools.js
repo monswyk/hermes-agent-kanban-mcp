@@ -45,6 +45,19 @@ function parseOrText(stdout) {
   }
 }
 
+// kanban_get post-processing: long-running cards accumulate hundreds of
+// "heartbeat" events and they bloat the answer for an MCP client. By default
+// those events are dropped from `events` and their count is reported as
+// `heartbeats_omitted`; passing heartbeats=true keeps the hermes output exactly
+// as it is. A card without heartbeat events gets an unchanged response.
+function omitHeartbeats(data, keep) {
+  if (keep || !data || typeof data !== "object" || !Array.isArray(data.events)) return data;
+  const kept = data.events.filter((e) => e?.kind !== "heartbeat");
+  const omitted = data.events.length - kept.length;
+  if (omitted === 0) return data;
+  return { ...data, events: kept, heartbeats_omitted: omitted };
+}
+
 // kanban_set_status -> real subcommands. There is no hermes subcommand that
 // moves an arbitrary card back to 'todo'; that case errors out explicitly.
 const STATUS_COMMANDS = {
@@ -80,7 +93,10 @@ export function buildTools(cfg) {
       const profile = checkProfile(cfg, args.profil);
       const id = assertId(args.id, "id");
       const res = await kanbanCall(cfg, profile, ["show", "--json", "--", id]);
-      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+      if (!res.ok) return hermesError(res);
+      const parsed = parseOrText(res.stdout);
+      if (parsed.data !== undefined) parsed.data = omitHeartbeats(parsed.data, args.heartbeats === true);
+      return parsed;
     },
 
     async kanban_create(args) {
