@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOL_DEFS } from "../src/index.js";
+// Imported from the schema module, not from src/index.js: that module is the
+// entry point and starts serving the moment it is imported.
+import { TOOL_DEFS } from "../src/tool-defs.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
