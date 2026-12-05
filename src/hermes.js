@@ -38,11 +38,14 @@ function childEnv(cfg) {
  * Run `hermes -p <profile> <args...>` without a shell.
  * opts.timeoutMs overrides cfg.timeoutMs for one call (used by the two
  * auxiliary-LLM subcommands specify/decompose); otherwise the default applies.
- * Resolves to { ok, stdout, stderr, code, kind } — never rejects.
+ * opts.outMax raises the stdout budget above HERMES_OUT_MAX for calls whose
+ * whole answer must be parsed (kanban_list kompakt=true); stderr always keeps
+ * the standard cap. Resolves to { ok, stdout, stderr, code, kind } — never rejects.
  */
 export function runHermes(cfg, profile, args, opts = {}) {
   const argv = ["-p", profile, ...args];
   const timeoutMs = opts.timeoutMs ?? cfg.timeoutMs;
+  const outMax = opts.outMax ?? HERMES_OUT_MAX;
   return new Promise((resolve) => {
     execFile(
       cfg.hermesBin,
@@ -55,7 +58,7 @@ export function runHermes(cfg, profile, args, opts = {}) {
         encoding: "utf8"
       },
       (error, stdout, stderr) => {
-        const out = truncate(stdout ?? "", HERMES_OUT_MAX);
+        const out = truncate(stdout ?? "", outMax);
         const err = truncate(stderr ?? "", HERMES_OUT_MAX);
         if (!error) {
           resolve({ ok: true, stdout: out, stderr: err, code: 0 });

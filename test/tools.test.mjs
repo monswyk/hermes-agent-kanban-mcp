@@ -162,6 +162,25 @@ test("kanban_list kompakt=true keeps only the overview fields per card", async (
   assert.deepEqual(obj.data.argv, ["-p", "alpha", "kanban", "list", "--json"]);
 });
 
+test("kanban_list kompakt=true parses lists far above the standard output cap", async () => {
+  // Stub answer: one valid JSON row whose body alone exceeds HERMES_OUT_MAX.
+  const real = buildTools(cfg("hugelist"));
+
+  // Without kompakt today's behaviour is unchanged: truncated text at the cap.
+  const plain = await real.kanban_list({ profil: "alpha" });
+  assert.equal(plain.ok, true);
+  assert.equal(plain.data, undefined);
+  assert.match(plain.text, /\[truncated\]$/);
+
+  // kompakt=true reads with the raised LIST_JSON_OUT_MAX budget and returns a
+  // small trimmed row — compact mode works exactly where full rows are huge.
+  const compact = await real.kanban_list({ profil: "alpha", kompakt: true });
+  assert.equal(compact.ok, true);
+  assert.deepEqual(compact.data, [
+    { id: "t_big", title: "Huge card", status: "ready", assignee: "alpha", priority: 1, created_at: 100 }
+  ]);
+});
+
 test("kanban_get maps to show --json and returns links + comments", async () => {
   const echo = buildTools(cfg("echo"));
   const call = await echo.kanban_get({ profil: "alpha", id: "t_1" });

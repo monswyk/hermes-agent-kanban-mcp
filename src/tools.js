@@ -22,6 +22,7 @@ import {
   LOG_LINES_DEFAULT,
   LOG_LINES_MAX,
   HERMES_OUT_MAX,
+  LIST_JSON_OUT_MAX,
   TITLE_MAX,
   TEXT_MAX,
   PROFILE_RE,
@@ -195,7 +196,10 @@ export function buildTools(cfg) {
       if (args.archiviert === true) sub.push("--archived");
       if (args.sortierung !== undefined) sub.push(opt("sort", args.sortierung));
       sub.push("--json");
-      const res = await kanbanCall(cfg, profile, sub);
+      // kompakt=true needs the whole array to trim it, so that call reads with
+      // the raised LIST_JSON_OUT_MAX budget; without kompakt the standard cap
+      // (and today's truncation behaviour) stays exactly as it was.
+      const res = await kanbanCall(cfg, profile, sub, args.kompakt === true ? { outMax: LIST_JSON_OUT_MAX } : {});
       if (!res.ok) return hermesError(res);
       // kompakt=true trims each full row down to an overview (the full list
       // carries complete card bodies and gets huge on a busy board). Field

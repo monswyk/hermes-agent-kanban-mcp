@@ -61,6 +61,14 @@ test("output truncated at 50000 chars with [truncated] marker", async () => {
   assert.equal(res.stdout.length, 50000 + "\n[truncated]".length);
 });
 
+test("opts.outMax raises the stdout budget above HERMES_OUT_MAX", async () => {
+  // Same big stub (60001 chars): with a higher per-call budget nothing is cut.
+  const res = await runHermes({ hermesBin: stubBin(dir, "big"), timeoutMs: 5000 }, "alpha", ["kanban", "list"], { outMax: 70000 });
+  assert.equal(res.ok, true);
+  assert.doesNotMatch(res.stdout, /truncated/);
+  assert.equal(res.stdout.length, 60001);
+});
+
 test("truncate helper keeps short text untouched", () => {
   assert.equal(truncate("short", 10), "short");
   assert.ok(truncate("abcdefghij", 4).endsWith("[truncated]"));

@@ -68,6 +68,11 @@ export const TITLE_MAX = 200;
 export const TEXT_MAX = 10000; // description / comment body
 export const PATH_MAX = 4096; // workspace directory path
 export const HERMES_OUT_MAX = 50000; // per hermes call, stdout and stderr each
+// kanban_list kompakt=true needs the whole JSON array in memory to trim it —
+// full rows with card bodies routinely exceed HERMES_OUT_MAX on a busy board.
+// The compact answer itself stays small, so only the internal read budget is
+// raised for that one call; it must stay below runHermes' 8 MiB maxBuffer.
+export const LIST_JSON_OUT_MAX = 2 * 1024 * 1024;
 export const MSG_TEXT_MAX = 20000; // per session message
 
 export class ValidationError extends Error {}

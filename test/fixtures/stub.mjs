@@ -26,6 +26,13 @@ if (mode === "echo") {
 } else if (mode === "log") {
   // A worker log longer than LOG_LINES_DEFAULT: exactly 250 numbered lines.
   for (let i = 1; i <= 250; i++) console.log(`L${i}`);
+} else if (mode === "hugelist") {
+  // A valid list answer far above HERMES_OUT_MAX: one card whose body alone is
+  // ~60k characters. Only the raised kompakt budget can parse this whole.
+  console.log(JSON.stringify([
+    { id: "t_big", title: "Huge card", status: "ready", assignee: "alpha", priority: 1,
+      created_at: 100, body: "b".repeat(60000) }
+  ]));
 } else if (mode === "listfull") {
   // Two rows shaped like `hermes kanban list --json`: one full card (with the
   // heavy body/result keys) and one missing every optional field.
