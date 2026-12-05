@@ -28,7 +28,9 @@ lives in [docs/development.md](docs/development.md) (older entries in
   `--sort` choices in hermes' help), plus a boolean `kompakt` (default `false`):
   with `true` each card comes back as only id, title, status, assignee, priority
   and the created/started/completed timestamps — full rows carry complete card
-  bodies and get very large on a busy board.
+  bodies and get very large on a busy board. That call reads with a raised
+  internal budget (`LIST_JSON_OUT_MAX`, 2 MiB) so lists far above the standard
+  50k output cap still parse and trim; every other call keeps the standard cap.
 - New lifecycle tools `kanban_request_changes` (`request-changes -- <id> <grund>`,
   reviewer verdict returning the active review run to its implementer),
   `kanban_reopen_review` (`reopen-review [--reason=<grund>] -- <id>`, with the

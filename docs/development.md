@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.1.0 plus parked cards, workspaces, the closed status gap, the completed card lifecycle and read-only board views: MCP server (stdio) for Hermes kanban and session reading; 27 tools, 102 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.1.0 plus parked cards, workspaces, the closed status gap, the completed card lifecycle and read-only board views: MCP server (stdio) for Hermes kanban and session reading; 27 tools, 104 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.1.0 — raised read budget for kompakt list parsing
+
+- What: runHermes gained opts.outMax (stdout only; stderr keeps HERMES_OUT_MAX) and validate.js the new LIST_JSON_OUT_MAX (2 MiB, below the 8 MiB maxBuffer). Only the kanban_list call with kompakt=true uses it.
+- Why: kompakt trims the parsed array, so the whole stdout must survive the read — on a busy board HERMES_OUT_MAX head-cut the JSON into unparseable text exactly where compact mode is needed most; without kompakt the truncation behaviour is unchanged.
+- Key files: src/hermes.js, src/validate.js, test/fixtures/stub.mjs (new hugelist mode).
+- Tests: 104 (previously 102).
 
 ### v0.1.0 — kanban_list filters and kompakt mode
 
