@@ -432,6 +432,48 @@ test("kanban_unblock read-back failure still returns ok with a note", async () =
   assert.match(quiet.text, /did not report a status/);
 });
 
+test("kanban_specify and kanban_decompose map to --json with the id after '--'", async () => {
+  const echo = buildTools(cfg("echo"));
+  const spec = await echo.kanban_specify({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(spec.data.argv, ["-p", "alpha", "kanban", "specify", "--json", "--", "t_1"]);
+  const dec = await echo.kanban_decompose({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(dec.data.argv, ["-p", "alpha", "kanban", "decompose", "--json", "--", "t_1"]);
+
+  // hermes errors (e.g. no auxiliary model configured) pass through verbatim.
+  const failing = buildTools(cfg("fail"));
+  for (const name of ["kanban_specify", "kanban_decompose"]) {
+    const res = await failing[name]({ profil: "alpha", id: "t_1" });
+    assert.equal(res.ok, false);
+    assert.match(res.error, /boom: simulated failure/);
+    // Malformed ids are refused before any hermes call.
+    await assert.rejects(() => failing[name]({ profil: "alpha", id: "--json" }), ValidationError);
+  }
+});
+
+test("specify/decompose run under the LLM timeout, other tools keep the normal one", async () => {
+  const root = homeWith("alpha"); // sleep stub answers after ~5 s
+  // Short normal timeout + long LLM budget: only specify/decompose survive.
+  const tools1 = buildTools({ hermesBin: stubBin(dir, "sleep"), timeoutMs: 300, llmTimeoutMs: 8000, hermesRoot: root });
+  const spec = await tools1.kanban_specify({ profil: "alpha", id: "t_1" });
+  assert.equal(spec.ok, true);
+  assert.equal(spec.text, "late");
+  const listed = await tools1.kanban_list({ profil: "alpha" });
+  assert.equal(listed.ok, false);
+  assert.match(listed.error, /timed out after 300 ms/);
+
+  // Short LLM budget + long normal timeout: decompose times out at the LLM value.
+  const tools2 = buildTools({ hermesBin: stubBin(dir, "sleep"), timeoutMs: 8000, llmTimeoutMs: 300, hermesRoot: root });
+  const dec = await tools2.kanban_decompose({ profil: "alpha", id: "t_1" });
+  assert.equal(dec.ok, false);
+  assert.match(dec.error, /timed out after 300 ms/);
+
+  // A config without llmTimeoutMs falls back to the normal timeout.
+  const tools3 = buildTools({ hermesBin: stubBin(dir, "sleep"), timeoutMs: 300, hermesRoot: root });
+  const spec3 = await tools3.kanban_specify({ profil: "alpha", id: "t_1" });
+  assert.equal(spec3.ok, false);
+  assert.match(spec3.error, /timed out after 300 ms/);
+});
+
 test("ids starting with '-' are rejected by validation, never reaching hermes", async () => {
   // The "fail" stub exits non-zero: if any call were made the tool would
   // resolve to { ok: false } instead of rejecting with a ValidationError.

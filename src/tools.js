@@ -120,6 +120,18 @@ async function withResultingStatus(cfg, profile, id, res, fallback) {
   return { ok: true, text: `${base}\nresulting status: ${status}` };
 }
 
+// Release a card parked in triage via hermes' auxiliary-LLM automation. Both
+// subcommands take the task id as a positional (verified against --help) and
+// print one JSON object per task with --json. They drive an auxiliary model, so
+// they run under cfg.llmTimeoutMs instead of the normal timeout; hermes errors
+// (e.g. no auxiliary model configured) are passed through verbatim.
+async function llmTriageCall(cfg, sub, args) {
+  const profile = checkProfile(cfg, args.profil);
+  const id = assertId(args.id, "id");
+  const res = await kanbanCall(cfg, profile, [sub, "--json", "--", id], { timeoutMs: cfg.llmTimeoutMs });
+  return res.ok ? parseOrText(res.stdout) : hermesError(res);
+}
+
 export function buildTools(cfg) {
   return {
     async kanban_list(args) {
@@ -301,6 +313,16 @@ export function buildTools(cfg) {
       const res = await kanbanCall(cfg, profile, sub);
       if (!res.ok) return hermesError(res);
       return withResultingStatus(cfg, profile, id, res, `ok: unblocked ${id}`);
+    },
+
+    // Flesh out a triage card and promote it to todo (hermes specifier LLM).
+    async kanban_specify(args) {
+      return llmTriageCall(cfg, "specify", args);
+    },
+
+    // Turn a triage card into a child-task graph (hermes decomposer LLM).
+    async kanban_decompose(args) {
+      return llmTriageCall(cfg, "decompose", args);
     },
 
     async sessions_list(args) {

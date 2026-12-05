@@ -100,6 +100,18 @@ const TOOL_DEFS = [
     shape: { profil: profileSchema, id: idSchema, grund: grundSchema }
   },
   {
+    name: "kanban_specify",
+    description:
+      "Release a card parked in triage: hermes' auxiliary specifier LLM fleshes out the spec and promotes the card to todo (hermes kanban specify --json). Drives an LLM, so it may run much longer than other calls — bounded by HKM_LLM_TIMEOUT_MS. Hermes errors (e.g. no auxiliary model configured) are passed through verbatim.",
+    shape: { profil: profileSchema, id: idSchema }
+  },
+  {
+    name: "kanban_decompose",
+    description:
+      "Release a card parked in triage by decomposition: hermes' auxiliary LLM turns it into a graph of child tasks (hermes kanban decompose --json). Drives an LLM, so it may run much longer than other calls — bounded by HKM_LLM_TIMEOUT_MS. Hermes errors (e.g. no auxiliary model configured) are passed through verbatim.",
+    shape: { profil: profileSchema, id: idSchema }
+  },
+  {
     name: "sessions_list",
     description:
       "List recent sessions of a profile from its read-only session store (id, source, start, last activity, first task line).",

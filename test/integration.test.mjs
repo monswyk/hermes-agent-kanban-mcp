@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the twelve tools", async () => {
+test("handshake exposes exactly the fourteen tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -45,11 +45,13 @@ test("handshake exposes exactly the twelve tools", async () => {
         "kanban_assign",
         "kanban_comment",
         "kanban_create",
+        "kanban_decompose",
         "kanban_edit",
         "kanban_get",
         "kanban_link",
         "kanban_list",
         "kanban_set_status",
+        "kanban_specify",
         "kanban_unblock",
         "profiles_list",
         "session_read",
