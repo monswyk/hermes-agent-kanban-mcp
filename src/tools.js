@@ -167,18 +167,26 @@ export function buildTools(cfg) {
       // both keep the card out of the dispatcher even with an assignee. There
       // is no flag for a direct 'todo' — cards with an unfinished parent land
       // in todo on their own — so that value explains the real path instead.
+      // 'scheduled' has no create flag either: the documented two-step creates
+      // the card blocked and parks it with `schedule`. grund is only used as
+      // that schedule reason; anywhere else it would be silently dropped, so
+      // it is rejected before anything runs.
       let startstatus;
       if (args.startstatus !== undefined) {
         assertChoice(args.startstatus, START_STATUSES, "startstatus");
-        if (args.startstatus === "todo") {
-          return {
-            ok: false,
-            error:
-              "hermes cannot create a card directly in 'todo'; cards created with an unfinished parent land in todo automatically (pass eltern), and startstatus 'triage' or 'blocked' park a card for later release"
-          };
-        }
-        startstatus = args.startstatus;
       }
+      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      if (grund !== undefined && args.startstatus !== "scheduled") {
+        throw new ValidationError("grund is only used as the schedule reason of startstatus 'scheduled'");
+      }
+      if (args.startstatus === "todo") {
+        return {
+          ok: false,
+          error:
+            "hermes cannot create a card directly in 'todo'; cards created with an unfinished parent land in todo automatically (pass eltern), and startstatus 'triage', 'blocked' or 'scheduled' park a card for later release"
+        };
+      }
+      startstatus = args.startstatus;
 
       // Workspace: hermes accepts scratch | worktree | dir:<path> as one token.
       // A path is only expected with 'dir'; with any other kind — or without
@@ -216,12 +224,35 @@ export function buildTools(cfg) {
       for (const p of parents) sub.push(opt("parent", p));
       if (workspaceToken !== undefined) sub.push(opt("workspace", workspaceToken));
       if (startstatus === "triage") sub.push("--triage");
-      if (startstatus === "blocked") sub.push(opt("initial-status", "blocked"));
+      // 'scheduled' has no create flag: park via --initial-status=blocked first,
+      // then the schedule step below.
+      if (startstatus === "blocked" || startstatus === "scheduled") sub.push(opt("initial-status", "blocked"));
       sub.push("--json");
       sub.push("--", title);
 
       const res = await kanbanCall(cfg, profile, sub);
-      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+      if (!res.ok) return hermesError(res);
+      if (startstatus !== "scheduled") return parseOrText(res.stdout);
+
+      // Second step of the documented two-step: schedule the freshly created card.
+      // A failure here is never silent — the error names the id and states that
+      // the card exists as blocked.
+      const created = parseOrText(res.stdout);
+      const newId = created.data?.id ?? created.data?.task?.id;
+      if (newId === undefined) {
+        return {
+          ok: false,
+          error: `hermes created the card but did not report an id, so it could not be scheduled; create output: ${res.stdout.trim()}`
+        };
+      }
+      const sched = await kanbanCall(cfg, profile, STATUS_COMMANDS.scheduled(newId, grund));
+      if (!sched.ok) {
+        return {
+          ok: false,
+          error: `the card was created and exists as blocked (id ${newId}), but scheduling it failed: ${hermesError(sched).error}`
+        };
+      }
+      return withResultingStatus(cfg, profile, newId, sched, `ok: created ${newId} and scheduled it`);
     },
 
     async kanban_link(args) {

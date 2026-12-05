@@ -45,15 +45,16 @@ const TOOL_DEFS = [
   {
     name: "kanban_create",
     description:
-      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach; both park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released from this server via kanban_set_status ready (hermes promote accepts todo/blocked); a 'triage' card (--triage) has no release path here — hermes refuses to promote it and kanban_assign never changes status, so only hermes' own specifier automation (hermes kanban specify, not wrapped by this server) moves it; pick 'blocked' if you want to release the card yourself. Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required.",
+      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach; all park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released via kanban_set_status ready or kanban_unblock; 'scheduled' creates the card blocked and then parks it with hermes schedule (optional grund becomes hermes' reason comment), and kanban_unblock releases it again; a 'triage' card (--triage) is released by kanban_specify or kanban_decompose. Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required.",
     shape: {
       profil: profileSchema,
       titel: z.string().min(1).max(200),
       beschreibung: z.string().max(10000).optional(),
       zugewiesen_an: assigneeSchema.optional(),
       eltern: z.array(idSchema).optional(),
-      startstatus: z.enum(["triage", "blocked", "todo"]).optional()
+      startstatus: z.enum(["triage", "blocked", "scheduled", "todo"]).optional()
         .describe("park the card instead of handing it to the dispatcher; 'todo' is rejected with guidance (hermes has no create flag for it)"),
+      grund: grundSchema,
       arbeitsbereich: z.enum(WORKSPACE_KINDS).optional()
         .describe("workspace kind: scratch (throwaway), worktree (git worktree), dir (an existing directory given in pfad)"),
       pfad: z.string().min(1).max(4096).optional()

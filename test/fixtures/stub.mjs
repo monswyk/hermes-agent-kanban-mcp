@@ -49,7 +49,17 @@ if (mode === "echo") {
       })
     );
   } else if (args.includes("create")) {
-    console.log(JSON.stringify({ id: "t_new", argv: args }));
+    // A card titled 'failsched' is created as t_failsched, whose scheduling
+    // then fails — modelling a failing second step of the two-step parking.
+    const title = args[args.length - 1];
+    const id = title === "failsched" ? "t_failsched" : "t_new";
+    console.log(JSON.stringify({ id, argv: args }));
+  } else if (args.includes("schedule")) {
+    if (args.includes("t_failsched")) {
+      console.error("stub refuses to schedule t_failsched");
+      process.exit(7);
+    }
+    console.log(`stub ok ${JSON.stringify(args)}`);
   } else {
     console.log(`stub ok ${JSON.stringify(args)}`);
   }

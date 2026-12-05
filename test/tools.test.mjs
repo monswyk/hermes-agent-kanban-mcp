@@ -203,6 +203,47 @@ test("kanban_create startstatus parks the card with --triage / --initial-status=
   await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "x", startstatus: "ready" }), ValidationError);
 });
 
+test("kanban_create startstatus scheduled runs create then schedule", async () => {
+  const real = buildTools(cfg("kanban")); // stub create returns id t_new
+  const res = await real.kanban_create({
+    profil: "alpha", titel: "later", zugewiesen_an: "alpha", startstatus: "scheduled", grund: "- wait for data"
+  });
+  assert.equal(res.ok, true);
+  // Step 2 is visible in the stub's echoed schedule call (reason after the id).
+  assert.match(res.text, /\["-p","alpha","kanban","schedule","--","t_new","- wait for data"\]/);
+  assert.match(res.text, /resulting status: ready/); // read-back of t_new
+
+  // Without grund no reason token is sent.
+  const plain = await real.kanban_create({ profil: "alpha", titel: "later2", startstatus: "scheduled" });
+  assert.equal(plain.ok, true);
+  assert.match(plain.text, /\["-p","alpha","kanban","schedule","--","t_new"\]/);
+
+  // Step 2 failing (stub refuses to schedule t_failsched): ok:false naming the
+  // id and stating that the card exists as blocked.
+  const failed = await real.kanban_create({ profil: "alpha", titel: "failsched", startstatus: "scheduled" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /exists as blocked \(id t_failsched\)/);
+  assert.match(failed.error, /stub refuses to schedule t_failsched/);
+
+  // Step 1 failing: the hermes error surfaces unchanged.
+  const failing = buildTools(cfg("fail"));
+  const noCreate = await failing.kanban_create({ profil: "alpha", titel: "x", startstatus: "scheduled" });
+  assert.equal(noCreate.ok, false);
+  assert.match(noCreate.error, /boom: simulated failure/);
+
+  // Create succeeded but reported no id: honest error naming the create output.
+  const echo = buildTools(cfg("echo"));
+  const noId = await echo.kanban_create({ profil: "alpha", titel: "x", startstatus: "scheduled" });
+  assert.equal(noId.ok, false);
+  assert.match(noId.error, /did not report an id/);
+
+  // grund is only the schedule reason: without startstatus 'scheduled' it is
+  // rejected before anything runs instead of being silently dropped.
+  await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "x", grund: "why" }), /grund/);
+  await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "x", startstatus: "blocked", grund: "why" }), /grund/);
+  await assert.rejects(() => echo.kanban_create({ profil: "alpha", titel: "x", startstatus: "scheduled", grund: "" }), ValidationError);
+});
+
 test("kanban_create arbeitsbereich builds the exact --workspace token", async () => {
   const echo = buildTools(cfg("echo"));
   const scratch = await echo.kanban_create({ profil: "alpha", titel: "t", arbeitsbereich: "scratch" });

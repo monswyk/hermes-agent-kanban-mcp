@@ -187,3 +187,34 @@ test("parked creation and release build the expected hermes calls over MCP", asy
     await client.close();
   }
 });
+
+test("scheduled parking and triage release work over MCP", async () => {
+  const root = makeHermesRoot();
+  addProfile(root, "alpha");
+  const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
+  try {
+    // Two-step parking lands ok and reports the read-back status.
+    const parked = await client.callTool({
+      name: "kanban_create",
+      arguments: { profil: "alpha", titel: "later", startstatus: "scheduled", grund: "wait" }
+    });
+    assert.notEqual(parked.isError, true);
+    assert.match(parked.content[0].text, /resulting status/);
+
+    // grund without startstatus 'scheduled' is rejected at the MCP level.
+    const badGrund = await client.callTool({
+      name: "kanban_create",
+      arguments: { profil: "alpha", titel: "t", grund: "why" }
+    });
+    assert.equal(badGrund.isError, true);
+
+    // The triage release tools reach hermes and pass its answer through.
+    for (const name of ["kanban_specify", "kanban_decompose"]) {
+      const res = await client.callTool({ name, arguments: { profil: "alpha", id: "t_1" } });
+      assert.notEqual(res.isError, true);
+      assert.match(res.content[0].text, /^stub ok /);
+    }
+  } finally {
+    await client.close();
+  }
+});
