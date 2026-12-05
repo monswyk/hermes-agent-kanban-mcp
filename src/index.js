@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { loadConfig } from "./config.js";
 import { buildTools } from "./tools.js";
-import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, WORKSPACE_KINDS } from "./validate.js";
+import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, WORKSPACE_KINDS, BULK_IDS_MAX } from "./validate.js";
 
 const profileSchema = z
   .string()
@@ -26,6 +26,14 @@ const grundSchema = z
 // The assignee is only checked against the id pattern (as in tools.js): it names a
 // worker/profile inside hermes, and hermes itself decides whether it can be assigned.
 const assigneeSchema = z.string().regex(ID_RE).describe("assignee name (id pattern; hermes validates it)");
+// Additional task ids for subcommands whose --help shows a native bulk form
+// (--ids option or repeated positionals). The handler re-checks the cap and
+// duplicates and refuses this parameter where hermes takes only one id.
+const weitereIdsSchema = z
+  .array(idSchema)
+  .max(BULK_IDS_MAX)
+  .optional()
+  .describe(`additional task ids handled by hermes' own bulk call (at most ${BULK_IDS_MAX}, no duplicates); refused where the target takes a single id`);
 
 const TOOL_DEFS = [
   {
@@ -67,6 +75,12 @@ const TOOL_DEFS = [
     shape: { profil: profileSchema, eltern_id: idSchema, kind_id: idSchema }
   },
   {
+    name: "kanban_unlink",
+    description:
+      "Remove a parent->child dependency between two cards (mirror of kanban_link; hermes kanban unlink). Hermes' own note about what the removal changes for the child is returned as-is.",
+    shape: { profil: profileSchema, eltern_id: idSchema, kind_id: idSchema }
+  },
+  {
     name: "kanban_comment",
     description: "Append a comment to a card.",
     shape: { profil: profileSchema, id: idSchema, text: z.string().min(1).max(10000) }
@@ -91,14 +105,14 @@ const TOOL_DEFS = [
   {
     name: "kanban_set_status",
     description:
-      "Move a card to another status. Mapping: scheduled=schedule, ready=promote, review=request-review, done=complete, blocked=block. The optional grund is hermes' reason note — accepted for scheduled/ready/blocked, refused for the others. 'todo' and 'triage' are rejected with an error naming the real hermes path (kanban_unblock lands on todo while an unfinished parent remains; kanban_specify / kanban_decompose release a card sitting in triage).",
-    shape: { profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES), grund: grundSchema }
+      "Move a card to another status. Mapping: scheduled=schedule, ready=promote, review=request-review, done=complete, blocked=block. The optional grund is hermes' reason note — accepted for scheduled/ready/blocked, refused for the others. 'todo' and 'triage' are rejected with an error naming the real hermes path (kanban_unblock lands on todo while an unfinished parent remains; kanban_specify / kanban_decompose release a card sitting in triage). The optional weitere_ids applies the same transition to several cards at once where hermes supports it (scheduled/ready/blocked via --ids, done via repeated ids); 'review' refuses it.",
+    shape: { profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES), grund: grundSchema, weitere_ids: weitereIdsSchema }
   },
   {
     name: "kanban_unblock",
     description:
-      "Release a blocked or scheduled card. Hermes moves it to ready, or keeps it in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional grund is recorded by hermes as a reason comment before unblocking.",
-    shape: { profil: profileSchema, id: idSchema, grund: grundSchema }
+      "Release a blocked or scheduled card. Hermes moves it to ready, or keeps it in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional grund is recorded by hermes as a reason comment before unblocking. With weitere_ids several cards are released in one hermes call (repeated ids); the answer then reports hermes' own per-id lines unchanged, without a read-back.",
+    shape: { profil: profileSchema, id: idSchema, grund: grundSchema, weitere_ids: weitereIdsSchema }
   },
   {
     name: "kanban_specify",
@@ -145,6 +159,12 @@ const TOOL_DEFS = [
       vorher_reclaim: z.boolean().optional()
         .describe("release an active claim before reassigning (required while the card runs; interrupts the worker)")
     }
+  },
+  {
+    name: "kanban_archive",
+    description:
+      "Archive one or more cards (hermes kanban archive): they leave the board's active views but stay on the board, readable with kanban_list status='archived'. The optional weitere_ids archives several cards in one hermes call (repeated ids). Hermes' permanent-delete mode (--rm) is not exposed.",
+    shape: { profil: profileSchema, id: idSchema, weitere_ids: weitereIdsSchema }
   },
   {
     name: "sessions_list",

@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the eighteen tools", async () => {
+test("handshake exposes exactly the twenty tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -42,6 +42,7 @@ test("handshake exposes exactly the eighteen tools", async () => {
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
       [
+        "kanban_archive",
         "kanban_assign",
         "kanban_comment",
         "kanban_create",
@@ -57,6 +58,7 @@ test("handshake exposes exactly the eighteen tools", async () => {
         "kanban_set_status",
         "kanban_specify",
         "kanban_unblock",
+        "kanban_unlink",
         "profiles_list",
         "session_read",
         "sessions_list"
@@ -110,6 +112,21 @@ test("handshake exposes exactly the eighteen tools", async () => {
       arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "--x" }
     });
     assert.equal(badAssignee.isError, true);
+
+    // Bulk ids: duplicates are refused before hermes runs; a clean bulk call
+    // passes the extra ids as repeated positionals (the kanban stub echoes them).
+    const dupBulk = await client.callTool({
+      name: "kanban_archive",
+      arguments: { profil: "alpha", id: "t_1", weitere_ids: ["t_2", "t_2"] }
+    });
+    assert.equal(dupBulk.isError, true);
+
+    const bulk = await client.callTool({
+      name: "kanban_archive",
+      arguments: { profil: "alpha", id: "t_1", weitere_ids: ["t_2"] }
+    });
+    assert.notEqual(bulk.isError, true);
+    assert.match(bulk.content[0].text, /"archive","--","t_1","t_2"/);
   } finally {
     await client.close();
   }

@@ -11,6 +11,7 @@ import {
   assertWorkspacePath,
   assertText,
   assertRequiredText,
+  assertBulkIds,
   START_STATUSES,
   WORKSPACE_KINDS,
   SET_STATUSES,
@@ -77,19 +78,36 @@ function omitHeartbeats(data, keep) {
 // reason as positionals after the id, so grund rides along there; complete and
 // request-review have no such positional (an extra token would be read as one
 // more task id), so grund is refused for them before anything is invoked.
+// The third argument carries additional ids for hermes' native bulk forms —
+// see BULK_STATUSES below.
 const STATUS_COMMANDS = {
-  done: (id) => ["complete", "--", id],
-  blocked: (id, grund) => ["block", "--", id, ...reasonArgs(grund)],
+  done: (id, grund, extra) => ["complete", "--", id, ...extra],
+  blocked: (id, grund, extra) => bulkSub("block", extra, id, ...reasonArgs(grund)),
   review: (id) => ["request-review", "--", id],
-  ready: (id, grund) => ["promote", "--", id, ...reasonArgs(grund)],
-  scheduled: (id, grund) => ["schedule", "--", id, ...reasonArgs(grund)]
+  ready: (id, grund, extra) => bulkSub("promote", extra, id, ...reasonArgs(grund)),
+  scheduled: (id, grund, extra) => bulkSub("schedule", extra, id, ...reasonArgs(grund))
 };
 
 // Targets whose hermes subcommand accepts a free-text reason positional.
 const REASON_STATUSES = new Set(["ready", "blocked", "scheduled"]);
 
+// Targets whose hermes subcommand processes several task ids in one call
+// (verified per --help): complete/unblock take repeated positionals, while
+// block/promote/schedule name the extras through their "--ids" option.
+const BULK_STATUSES = new Set(["done", "blocked", "ready", "scheduled"]);
+
 function reasonArgs(grund) {
   return grund === undefined ? [] : [grund];
+}
+
+// Bulk form of block/promote/schedule: `sub --ids <extra...> -- <id> [reason]`
+// (verified live). "--ids" takes a list, so its values must be separate tokens;
+// that is safe here because every id passed was checked against ID_RE and can
+// never start with "-". The primary id and the reason stay positionals.
+function bulkSub(sub, extra, ...positionals) {
+  const args = [sub];
+  if (extra.length > 0) args.push("--ids", ...extra);
+  return args.concat(["--"], positionals);
 }
 
 // Options are always passed as a single token "--name=value": with a separate
@@ -245,7 +263,7 @@ export function buildTools(cfg) {
           error: `hermes created the card but did not report an id, so it could not be scheduled; create output: ${res.stdout.trim()}`
         };
       }
-      const sched = await kanbanCall(cfg, profile, STATUS_COMMANDS.scheduled(newId, grund));
+      const sched = await kanbanCall(cfg, profile, STATUS_COMMANDS.scheduled(newId, grund, []));
       if (!sched.ok) {
         return {
           ok: false,
@@ -261,6 +279,17 @@ export function buildTools(cfg) {
       const childId = assertId(args.kind_id, "kind_id");
       const res = await kanbanCall(cfg, profile, ["link", "--", parentId, childId]);
       return res.ok ? okText(res, `ok: linked ${parentId} -> ${childId}`) : hermesError(res);
+    },
+
+    // Mirror of kanban_link (same validation): removes the parent->child edge.
+    // Hermes prints what the removal changes for the child; that note is
+    // returned as-is.
+    async kanban_unlink(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const parentId = assertId(args.eltern_id, "eltern_id");
+      const childId = assertId(args.kind_id, "kind_id");
+      const res = await kanbanCall(cfg, profile, ["unlink", "--", parentId, childId]);
+      return res.ok ? okText(res, `ok: unlinked ${parentId} -> ${childId}`) : hermesError(res);
     },
 
     async kanban_comment(args) {
@@ -327,7 +356,15 @@ export function buildTools(cfg) {
             "hermes has no subcommand to move an existing card into 'triage'; park new cards at creation with kanban_create startstatus='triage' — a card already sitting in triage is released by kanban_specify or kanban_decompose"
         };
       }
-      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id, grund));
+      // Additional ids are only meaningful where hermes' subcommand processes
+      // several cards per call; 'review' (request-review) takes exactly one.
+      const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
+      if (extra.length > 0 && !BULK_STATUSES.has(args.status)) {
+        throw new ValidationError(
+          `status '${args.status}' maps to a hermes subcommand that takes a single task id; weitere_ids is only supported for 'scheduled', 'ready', 'blocked' and 'done'`
+        );
+      }
+      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id, grund, extra));
       return res.ok ? okText(res, `ok: ${id} -> ${args.status}`) : hermesError(res);
     },
 
@@ -338,11 +375,17 @@ export function buildTools(cfg) {
       const profile = checkProfile(cfg, args.profil);
       const id = assertId(args.id, "id");
       const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      // unblock takes repeated positional task_ids (verified via --help).
+      const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
       const sub = ["unblock"];
       if (grund !== undefined) sub.push(opt("reason", grund));
-      sub.push("--", id);
+      sub.push("--", id, ...extra);
       const res = await kanbanCall(cfg, profile, sub);
       if (!res.ok) return hermesError(res);
+      // For one card the resulting status is read back and stated. In bulk mode
+      // the answer stays exactly hermes' own per-id lines — reading back every
+      // card would rewrite what hermes reported.
+      if (extra.length > 0) return okText(res, `ok: unblocked ${id} and ${extra.length} more`);
       return withResultingStatus(cfg, profile, id, res, `ok: unblocked ${id}`);
     },
 
@@ -417,6 +460,18 @@ export function buildTools(cfg) {
       sub.push("--", id, assignee);
       const res = await kanbanCall(cfg, profile, sub);
       return res.ok ? okText(res, `ok: ${id} reassigned to ${assignee}`) : hermesError(res);
+    },
+
+    // Archive one or more cards. --help shows repeated positional task_ids, so
+    // weitere_ids rides as further positionals after "--". Hermes' permanent
+    // delete mode (--rm) is deliberately not exposed: archived cards stay
+    // readable via kanban_list status='archived'.
+    async kanban_archive(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
+      const res = await kanbanCall(cfg, profile, ["archive", "--", id, ...extra]);
+      return res.ok ? okText(res, `ok: archived ${id}`) : hermesError(res);
     },
 
     async sessions_list(args) {

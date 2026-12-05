@@ -334,7 +334,9 @@ test("write tools answer with a non-empty text when hermes prints nothing", asyn
     ["kanban_set_status", { profil: "alpha", id: "t_1", status: "done" }, /^ok: t_1 -> done$/],
     ["kanban_request_changes", { profil: "alpha", id: "t_1", grund: "x" }, /^ok: requested changes on t_1$/],
     ["kanban_reclaim", { profil: "alpha", id: "t_1" }, /^ok: reclaimed claim on t_1$/],
-    ["kanban_reassign", { profil: "alpha", id: "t_1", zugewiesen_an: "beta" }, /^ok: t_1 reassigned to beta$/]
+    ["kanban_reassign", { profil: "alpha", id: "t_1", zugewiesen_an: "beta" }, /^ok: t_1 reassigned to beta$/],
+    ["kanban_unlink", { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" }, /^ok: unlinked t_p -> t_c$/],
+    ["kanban_archive", { profil: "alpha", id: "t_1" }, /^ok: archived t_1$/]
   ];
   for (const [name, args, re] of cases) {
     const res = await tools[name](args);
@@ -572,6 +574,93 @@ test("kanban_reassign maps to reassign [--reclaim] -- <id> <profile>", async () 
   const failed = await failing.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "beta" });
   assert.equal(failed.ok, false);
   assert.match(failed.error, /boom: simulated failure/);
+});
+
+test("kanban_unlink maps to unlink -- <parent> <child>", async () => {
+  const echo = buildTools(cfg("echo"));
+  const res = await echo.kanban_unlink({ profil: "alpha", eltern_id: "t_p", kind_id: "t_c" });
+  assert.deepEqual(JSON.parse(res.text).argv, ["-p", "alpha", "kanban", "unlink", "--", "t_p", "t_c"]);
+
+  // Same validation as kanban_link.
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_unlink({ profil: "alpha", eltern_id: "--json", kind_id: "t_c" }), ValidationError);
+  await assert.rejects(() => failing.kanban_unlink({ profil: "alpha", eltern_id: "t_p", kind_id: "bad id" }), ValidationError);
+
+  const failed = await failing.kanban_unlink({ profil: "alpha", eltern_id: "t_p", kind_id: "t_c" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /boom: simulated failure/);
+});
+
+test("kanban_archive maps to archive -- <id> [further ids]", async () => {
+  const echo = buildTools(cfg("echo"));
+  const single = await echo.kanban_archive({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(JSON.parse(single.text).argv, ["-p", "alpha", "kanban", "archive", "--", "t_1"]);
+
+  // Bulk form: repeated positional ids after '--' (as --help shows).
+  const bulk = await echo.kanban_archive({ profil: "alpha", id: "t_1", weitere_ids: ["t_2", "t_3"] });
+  assert.deepEqual(JSON.parse(bulk.text).argv, ["-p", "alpha", "kanban", "archive", "--", "t_1", "t_2", "t_3"]);
+
+  // Bulk rules are enforced before any hermes call.
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_archive({ profil: "alpha", id: "t_1", weitere_ids: ["t_2", "t_2"] }), /duplicate ids/);
+  await assert.rejects(() => failing.kanban_archive({ profil: "alpha", id: "t_1", weitere_ids: ["t_1"] }), /must not repeat the primary id/);
+  await assert.rejects(() => failing.kanban_archive({ profil: "alpha", id: "t_1", weitere_ids: ["--rm"] }), ValidationError);
+
+  const failed = await failing.kanban_archive({ profil: "alpha", id: "t_1" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /boom: simulated failure/);
+});
+
+test("kanban_set_status bulk uses each subcommand's own hermes form", async () => {
+  const echo = buildTools(cfg("echo"));
+
+  // complete takes repeated positional ids.
+  const done = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "done", weitere_ids: ["t_2"] });
+  assert.deepEqual(JSON.parse(done.text).argv, ["-p", "alpha", "kanban", "complete", "--", "t_1", "t_2"]);
+
+  // block/promote/schedule name the extras through --ids; grund stays a positional.
+  const blocked = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "blocked", grund: "- why not", weitere_ids: ["t_2", "t_3"] });
+  assert.deepEqual(JSON.parse(blocked.text).argv, [
+    "-p", "alpha", "kanban", "block", "--ids", "t_2", "t_3", "--", "t_1", "- why not"
+  ]);
+  const ready = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "ready", weitere_ids: ["t_2"] });
+  assert.deepEqual(JSON.parse(ready.text).argv, ["-p", "alpha", "kanban", "promote", "--ids", "t_2", "--", "t_1"]);
+  const sched = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "scheduled", weitere_ids: ["t_2"] });
+  assert.deepEqual(JSON.parse(sched.text).argv, ["-p", "alpha", "kanban", "schedule", "--ids", "t_2", "--", "t_1"]);
+
+  // request-review takes a single id: weitere_ids is refused before any call.
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(
+    () => failing.kanban_set_status({ profil: "alpha", id: "t_1", status: "review", weitere_ids: ["t_2"] }),
+    /weitere_ids is only supported for 'scheduled', 'ready', 'blocked' and 'done'/
+  );
+
+  // Without weitere_ids the single-id argv is unchanged.
+  const plain = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "blocked" });
+  assert.deepEqual(JSON.parse(plain.text).argv, ["-p", "alpha", "kanban", "block", "--", "t_1"]);
+});
+
+test("kanban_unblock bulk releases several cards and keeps hermes' lines", async () => {
+  const echo = buildTools(cfg("echo"));
+  // The first line is the unblock call itself; no read-back follows in bulk mode.
+  const bulk = await echo.kanban_unblock({ profil: "alpha", id: "t_1", grund: "- keys arrived", weitere_ids: ["t_2"] });
+  assert.deepEqual(JSON.parse(bulk.text.split("\n")[0]).argv, [
+    "-p", "alpha", "kanban", "unblock", "--reason=- keys arrived", "--", "t_1", "t_2"
+  ]);
+
+  const real = buildTools(cfg("kanban"));
+  const released = await real.kanban_unblock({ profil: "alpha", id: "t_1", weitere_ids: ["t_2"] });
+  assert.equal(released.ok, true);
+  assert.match(released.text, /^stub ok /); // hermes' own lines pass through unchanged
+  assert.doesNotMatch(released.text, /resulting status/);
+
+  // Single-id behaviour keeps the read-back.
+  const single = await real.kanban_unblock({ profil: "alpha", id: "t_1" });
+  assert.match(single.text, /\nresulting status: ready$/);
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_unblock({ profil: "alpha", id: "t_1", weitere_ids: ["t_2", "t_2"] }), /duplicate ids/);
+  await assert.rejects(() => failing.kanban_unblock({ profil: "alpha", id: "t_1", weitere_ids: ["t_1"] }), /must not repeat the primary id/);
 });
 
 test("kanban_specify and kanban_decompose map to --json with the id after '--'", async () => {
