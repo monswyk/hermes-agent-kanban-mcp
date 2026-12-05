@@ -12,6 +12,23 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ### Added
 
+- Seven read-only board views: `kanban_stats` (`stats --json`: per-status and
+  per-assignee counts plus oldest-ready age), `kanban_runs` (`runs --json -- <id>`:
+  one entry per attempt), `kanban_context` (`context -- <id>`: exactly what a
+  dispatched worker sees, plain text), `kanban_log` (`log --tail=<budget> -- <id>`,
+  answer tail-capped to the last `letzte_n` lines — default 200, max 1000 — with a
+  `[last N of M lines]` marker when older lines were dropped), `kanban_diagnostics`
+  (`diagnostics --json`, all severities), `kanban_assignees` (`assignees --json`:
+  hermes' view of who works on the board, with task counts — unlike the filesystem
+  scan `profiles_list` does) and `kanban_boards` (`boards list --json` only; no
+  switch, create or delete).
+- `kanban_list`: new optional filters `zugewiesen_an` (hermes `--assignee`, id
+  pattern), `mandant` (`--tenant`, ≤200 characters, never option-shaped),
+  `archiviert` (bare `--archived` flag) and `sortierung` (enum taken from the
+  `--sort` choices in hermes' help), plus a boolean `kompakt` (default `false`):
+  with `true` each card comes back as only id, title, status, assignee, priority
+  and the created/started/completed timestamps — full rows carry complete card
+  bodies and get very large on a busy board.
 - New lifecycle tools `kanban_request_changes` (`request-changes -- <id> <grund>`,
   reviewer verdict returning the active review run to its implementer),
   `kanban_reopen_review` (`reopen-review [--reason=<grund>] -- <id>`, with the

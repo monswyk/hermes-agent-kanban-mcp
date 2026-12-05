@@ -2,9 +2,30 @@
 
 ## Current state
 
-v0.1.0 plus parked cards, workspaces, the closed status gap and the completed card lifecycle: MCP server (stdio) for Hermes kanban and session reading; 20 tools, 89 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.1.0 plus parked cards, workspaces, the closed status gap, the completed card lifecycle and read-only board views: MCP server (stdio) for Hermes kanban and session reading; 27 tools, 102 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.1.0 — kanban_list filters and kompakt mode
+
+- What: kanban_list gained zugewiesen_an (--assignee, id pattern), mandant (--tenant via assertTenant), archiviert (bare --archived flag; only true sets it) and sortierung (LIST_SORTS enum from the --sort choices in hermes' help); new boolean kompakt (default false) trims each row to id/title/status/assignee/priority and the three timestamps, dropping absent keys instead of null-filling them.
+- Why: every filter existed in `list --help` but was unreachable; full rows carry complete card bodies and blow up the answer on a busy board — kompakt gives an overview without forcing kanban_get per card.
+- Key files: src/tools.js, src/index.js, test/fixtures/stub.mjs (new listfull mode).
+- Tests: 102 (previously 99).
+
+### v0.1.0 — Read-only board views: stats, runs, context, log, diagnostics, assignees, boards
+
+- What: seven tools, each one hermes subcommand verified via --help; parseOrText keeps the text-only ones (context, log) as plain text. kanban_log stacks two caps: hermes' byte-based --tail gets HERMES_OUT_MAX so a long log keeps its real end, then the answer is line-capped to letzte_n (default 200, max 1000) with a "[last N of M lines]" marker. hermes' extra read filters (runs --state-type/--state-name, diagnostics --severity/--task, boards list --all) and board switch/create/delete stay unexposed on purpose.
+- Why: clients could see cards but not the board's health — counts, attempt history, worker logs, dispatcher diagnostics or who is assignable; all exist read-only in the CLI.
+- Key files: src/tools.js, src/index.js, test/fixtures/stub.mjs (new log mode).
+- Tests: 99 (previously 92).
+
+### v0.1.0 — Validation rules for the read-only tools and list filters
+
+- What: LIST_SORTS (the nine --sort choices from `list --help`), LOG_LINES_DEFAULT/LOG_LINES_MAX (200/1000) and assertTenant (non-empty, ≤200 chars, no leading "-") in validate.js.
+- Why: the new tools take a sort enum, a log tail count and free-text tenant — each needs the same pre-invocation hardening as every other argument; the values come from --help, not memory.
+- Key files: src/validate.js.
+- Tests: 92 (previously 89).
 
 ### v0.1.0 — Bulk id list rules in validate.js
 

@@ -71,26 +71,31 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible `HER
 
 ## Tool reference
 
-Twenty tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
+Twenty-seven tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
 
 Common patterns: `profil` always matches `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; task ids match the same pattern; a value that starts with `-` is never a valid name or id.
 
 ### kanban_list
 
-| Argument | Type   | Required | Limits |
-| -------- | ------ | -------- | ------ |
-| `profil` | string | yes      | `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`, must exist |
-| `status` | string | no       | one of `archived`, `blocked`, `done`, `ready`, `review`, `running`, `scheduled`, `todo`, `triage` |
+| Argument        | Type    | Required | Limits |
+| --------------- | ------- | -------- | ------ |
+| `profil`        | string  | yes      | `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`, must exist |
+| `status`        | string  | no       | one of `archived`, `blocked`, `done`, `ready`, `review`, `running`, `scheduled`, `todo`, `triage` |
+| `zugewiesen_an` | string  | no       | id pattern; filters to cards assigned to this name (hermes `--assignee`) |
+| `mandant`       | string  | no       | 1–200 characters, must not start with `-`; tenant namespace filter (hermes `--tenant`) |
+| `archiviert`    | boolean | no       | `true` also lists archived cards (hermes `--archived`, a bare flag) |
+| `sortierung`    | string  | no       | one of `assignee`, `completed-desc`, `created`, `created-desc`, `priority`, `priority-desc`, `status`, `title`, `updated` (the choices of hermes `--sort`) |
+| `kompakt`       | boolean | no       | default `false`; see below |
 
-Hermes command: `hermes -p <profile> kanban list [--status=<status>] --json`.
-Returns: JSON array of task objects.
+Hermes command: `hermes -p <profile> kanban list [--status=…] [--assignee=…] [--tenant=…] [--archived] [--sort=…] --json`.
+Returns: JSON array of task objects. The full rows contain complete card bodies and get very large on a busy board — for an overview pass `kompakt: true`, which returns per card only `id`, `title`, `status`, `assignee`, `priority`, `created_at`, `started_at` and `completed_at` (keys hermes omits stay absent). Use `kanban_get` for the details of one card.
 
 ```json
-{ "profil": "default", "status": "ready" }
+{ "profil": "default", "zugewiesen_an": "researcher-a", "kompakt": true }
 ```
 
 ```json
-[ { "id": "t_1", "title": "One", "status": "ready", "…": "…" } ]
+[ { "id": "t_1", "title": "One", "status": "ready", "assignee": "researcher-a", "priority": 0, "created_at": 1796488693 } ]
 ```
 
 ### kanban_get
@@ -358,6 +363,106 @@ Hermes command: `hermes -p <profile> kanban reassign [--reclaim] -- <id> <zugewi
 
 Hermes command: `hermes -p <profile> kanban archive -- <id> [further ids]`. Archived cards leave the board's active views but stay on the board — readable with `kanban_list` `status: "archived"`. Hermes' permanent-delete mode (`--rm`) is deliberately not exposed.
 
+### kanban_stats
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+
+Hermes command: `hermes -p <profile> kanban stats --json`. Read-only.
+Returns: JSON object with per-status counts (`by_status`), per-assignee per-status counts (`by_assignee`) and `oldest_ready_age_seconds` — how long the oldest ready card has been waiting, `null` when nothing is ready.
+
+```json
+{ "profil": "default" }
+```
+
+```json
+{ "by_status": { "ready": 2, "running": 1 }, "by_assignee": { "researcher-a": { "ready": 2 } },
+  "oldest_ready_age_seconds": 45, "now": 1796495541 }
+```
+
+### kanban_runs
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+
+Hermes command: `hermes -p <profile> kanban runs --json -- <id>`. Read-only.
+Returns: JSON array with one entry per attempt — `{id, profile, status, outcome, started_at, ended_at, summary, error, metadata, …}`; the newest run is last. Hermes' optional `--state-type`/`--state-name` run filters are not exposed here.
+
+```json
+{ "profil": "default", "id": "t_1" }
+```
+
+### kanban_context
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+
+Hermes command: `hermes -p <profile> kanban context -- <id>`. Read-only.
+Returns the full context a dispatched worker sees for the card — title, body, parent results and comments — as plain text; hermes has no JSON mode for it, so the answer passes through unchanged and can be large.
+
+```json
+{ "profil": "default", "id": "t_1" }
+```
+
+### kanban_log
+
+| Argument   | Type    | Required | Limits |
+| ---------- | ------- | -------- | ------ |
+| `profil`   | string  | yes      | as above, must exist |
+| `id`       | string  | yes      | id pattern |
+| `letzte_n` | integer | no       | default 200, range 1–1000 |
+
+Hermes command: `hermes -p <profile> kanban log --tail=<byte budget> -- <id>` (the byte budget is the standard output cap of this server). Read-only.
+Returns the worker log as text, tail-capped to the last `letzte_n` lines; when older lines were dropped the answer starts with `[last N of M lines]`. A card that never spawned a worker returns hermes' `(no log … — task may not have spawned yet)` line as an error.
+
+```json
+{ "profil": "default", "id": "t_1", "letzte_n": 50 }
+```
+
+### kanban_diagnostics
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+
+Hermes command: `hermes -p <profile> kanban diagnostics --json`. Read-only.
+Returns: JSON array of per-task diagnostic entries (warnings, errors and critical issues the dispatcher detected); an empty array means nothing is flagged. Hermes' `--severity`/`--task` filters are not exposed — every severity comes back.
+
+```json
+{ "profil": "default" }
+```
+
+### kanban_assignees
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+
+Hermes command: `hermes -p <profile> kanban assignees --json`. Read-only.
+Returns: JSON array of everyone who can work on this board from hermes' point of view — the union of known profiles and current assignees — each with an `on_disk` flag and per-status task counts. Unlike `profiles_list` (a filesystem scan without counts), this is what hermes itself sees, including assignees that have no profile directory.
+
+```json
+{ "profil": "default" }
+```
+
+### kanban_boards
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+
+Hermes command: `hermes -p <profile> kanban boards list --json`. Read-only.
+Returns: JSON array of the boards in the profile's Hermes home with per-status task counts and an `is_current` flag; archived boards are hidden (hermes' `--all` is not used). Switching, creating, deleting or renaming boards is deliberately not exposed by this server.
+
+```json
+{ "profil": "default" }
+```
+
 ### sessions_list
 
 | Argument | Type    | Required | Limits |
@@ -446,7 +551,7 @@ All other arguments (`id`, `status`, `text`, `session_id`, `limit`, `heartbeats`
 - **No option injection.** Values reach the hermes CLI so they can never be mistaken for flags: every option with a value travels as one single argument (`--body=…`, `--assignee=…`, `--status=…`, `--parent=…`), and free text (a task title, a comment body) is placed after a literal `--`, which the parser treats as "end of options". A title such as `--help` therefore arrives as a plain value. Empty titles and comments are rejected.
 - **No shell.** Hermes is invoked exclusively via `execFile` with an argv array (`shell: false`). An argument like `"; rm -rf …"` stays a single inert string token.
 - **Environment isolation.** Child processes receive only `PATH` and `HOME` — plus `HERMES_HOME` if (and only if) the operator explicitly set `HKM_HERMES_HOME`. No other environment variable ever reaches hermes.
-- **No destructive tools.** There is no delete, purge or gc tool, and hermes' permanent-delete mode (`archive --rm`) is deliberately not exposed; `kanban_archive` only hides cards from the active views (they stay readable via `kanban_list` with `status: "archived"`). Writes are limited to create, link/unlink (dependency edges), comment, assign/reassign, reclaim and status transitions.
+- **No destructive tools.** There is no delete, purge or gc tool, and hermes' permanent-delete mode (`archive --rm`) is deliberately not exposed; `kanban_archive` only hides cards from the active views (they stay readable via `kanban_list` with `status: "archived"`). Writes are limited to create, link/unlink (dependency edges), comment, assign/reassign, reclaim and status transitions. Board management stays out too: `kanban_boards` lists boards only — no switch, create or delete.
 - **Read-only sessions.** The session store is opened with `readOnly: true` (`SQLITE_OPEN_READONLY`); nothing else in the code base touches files beyond the profile-existence checks.
 - **Bounded output.** Each hermes call is bounded by `HKM_TIMEOUT_MS` (default 30 s) and its stdout/stderr each capped at 50000 characters — a `[truncated]` marker is appended when cutting. Session message text is capped at 20000 characters, and heartbeat events are omitted from card reads by default.
 - **Sanitized errors.** Hermes error texts are returned unchanged except lines that point at SSH or private-key material (replaced with `[redacted]`); environment values are never echoed.
@@ -501,7 +606,7 @@ Optionally, one SSH key can serve several servers: in `authorized_keys`, restric
 - `kanban_set_status` cannot set `todo` or `triage`: no hermes subcommand moves an existing card into either column (`promote` only accepts `todo`/`blocked` as sources). The tools refuse them with explanatory errors and name the real paths — release a triage card via `kanban_specify` / `kanban_decompose`, link an unfinished parent so hermes parks the child in `todo` itself, or land on `todo` via `kanban_unblock` while a parent is open.
 - `kanban_specify` and `kanban_decompose` drive an auxiliary LLM inside Hermes: they need that model configured in the Hermes install, their runtime is bounded by `HKM_LLM_TIMEOUT_MS` (default 120 s) rather than the normal timeout, and Hermes errors from them (e.g. no auxiliary model configured) are passed through verbatim.
 - The optional path form of hermes' workspace flag (`worktree:<path>`) is not exposed: `arbeitsbereich: "worktree"` always lets hermes choose the worktree location; only `dir` takes a `pfad`.
-- Board selection is not exposed, and there is nothing to expose: hermes keeps its boards **in the shared Hermes root** (`kanban/boards`, active slug in `kanban/current`), deliberately not per profile. Every tool call therefore works on the one currently active board, whichever profile it names — switching a board (`hermes kanban boards switch`) changes it for all profiles at once.
+- Board switching is not exposed (`kanban_boards` lists boards only), and there is little per-profile choice to expose: hermes keeps its boards **in the shared Hermes root** (`kanban/boards`, active slug in `kanban/current`), deliberately not per profile. Every tool call therefore works on the one currently active board, whichever profile it names — switching a board (`hermes kanban boards switch`) changes it for all profiles at once.
 - Profile names are matched exactly as given. The hermes CLI normalizes its `-p` argument to lowercase; this server does not, so `Alpha` is refused unless a profile by that exact name exists (fail closed rather than guessing).
 - `complete` is called without `--result/--summary`; use `kanban_comment` to record outcomes before closing a card.
 - Session reading depends on the current Hermes store layout (`sessions` and `messages` tables in `profiles/<name>/state.db`, or `state.db` in the root for profile `default`). Missing optional columns are probed, but a future schema redesign may need an update.
@@ -526,7 +631,7 @@ src/config.js      startup configuration from the environment (no profile config
 src/validate.js    shared validation rules: patterns, status lists, length caps
 src/profiles.js    read-only profile resolution and existence checks
 src/hermes.js      the only place hermes is invoked (execFile, no shell), truncation, error sanitizing
-src/tools.js       twenty tool handlers mapping onto hermes subcommands or store queries
+src/tools.js       twenty-seven tool handlers mapping onto hermes subcommands or store queries
 src/sessions.js    read-only SQLite access to the session store
 test/helpers.mjs   staged stub binaries and a fixture session store for tests
 test/fixtures/stub.mjs  single stand-in source; behaviour is chosen by file name
