@@ -13,10 +13,12 @@ import {
   assertRequiredText,
   assertInt,
   assertBulkIds,
+  assertTenant,
   START_STATUSES,
   WORKSPACE_KINDS,
   SET_STATUSES,
   LIST_STATUSES,
+  LIST_SORTS,
   LOG_LINES_DEFAULT,
   LOG_LINES_MAX,
   HERMES_OUT_MAX,
@@ -135,6 +137,11 @@ function opt(name, value) {
   return `--${name}=${value}`;
 }
 
+// kompakt=true keeps only these fields per card. The names are exactly the
+// keys `hermes kanban list --json` emits (verified live); everything else —
+// body, result, workspace details — is dropped for the overview.
+const COMPACT_FIELDS = ["id", "title", "status", "assignee", "priority", "created_at", "started_at", "completed_at"];
+
 // Read a card back after a status change so the answer can state where it
 // actually landed (hermes' unblock, for example, goes to ready — or stays in
 // todo while an unfinished parent remains). A failed read-back never turns a
@@ -170,11 +177,39 @@ export function buildTools(cfg) {
     async kanban_list(args) {
       const profile = checkProfile(cfg, args.profil);
       if (args.status !== undefined) assertStatus(args.status, LIST_STATUSES);
+      if (args.zugewiesen_an !== undefined) assertId(args.zugewiesen_an, "zugewiesen_an");
+      if (args.mandant !== undefined) assertTenant(args.mandant);
+      if (args.archiviert !== undefined && typeof args.archiviert !== "boolean") {
+        throw new ValidationError("archiviert must be a boolean");
+      }
+      if (args.sortierung !== undefined) assertChoice(args.sortierung, LIST_SORTS, "sortierung");
+      // Absent means false, but anything else is refused rather than ignored.
+      if (args.kompakt !== undefined && typeof args.kompakt !== "boolean") {
+        throw new ValidationError("kompakt must be a boolean");
+      }
       const sub = ["list"];
       if (args.status !== undefined) sub.push(opt("status", args.status));
+      if (args.zugewiesen_an !== undefined) sub.push(opt("assignee", args.zugewiesen_an));
+      if (args.mandant !== undefined) sub.push(opt("tenant", args.mandant));
+      // --archived is a bare flag: only true sets it, false simply omits it.
+      if (args.archiviert === true) sub.push("--archived");
+      if (args.sortierung !== undefined) sub.push(opt("sort", args.sortierung));
       sub.push("--json");
       const res = await kanbanCall(cfg, profile, sub);
-      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+      if (!res.ok) return hermesError(res);
+      // kompakt=true trims each full row down to an overview (the full list
+      // carries complete card bodies and gets huge on a busy board). Field
+      // names are exactly the keys `list --json` emits; absent optional keys
+      // are dropped instead of filled with null. A non-JSON answer stays text.
+      const parsed = parseOrText(res.stdout);
+      if (args.kompakt !== true) return parsed;
+      if (!Array.isArray(parsed.data)) return parsed;
+      const rows = parsed.data.map((task) => {
+        const row = {};
+        for (const field of COMPACT_FIELDS) if (task[field] !== undefined) row[field] = task[field];
+        return row;
+      });
+      return { ok: true, text: JSON.stringify(rows, null, 2), data: rows };
     },
 
     async kanban_get(args) {

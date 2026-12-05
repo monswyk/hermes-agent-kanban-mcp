@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { loadConfig } from "./config.js";
 import { buildTools } from "./tools.js";
-import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, WORKSPACE_KINDS, BULK_IDS_MAX, LOG_LINES_DEFAULT, LOG_LINES_MAX } from "./validate.js";
+import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, LIST_SORTS, WORKSPACE_KINDS, BULK_IDS_MAX, TENANT_MAX, LOG_LINES_DEFAULT, LOG_LINES_MAX } from "./validate.js";
 
 const profileSchema = z
   .string()
@@ -38,10 +38,16 @@ const weitereIdsSchema = z
 const TOOL_DEFS = [
   {
     name: "kanban_list",
-    description: "List kanban cards of a Hermes profile, optionally filtered by status.",
+    description:
+      "List kanban cards of a Hermes profile. Optional filters: status, zugewiesen_an (assignee), mandant (tenant namespace), archiviert (include archived cards) and sortierung (sort order). For an overview pass kompakt=true: it returns only id, title, status, assignee, priority and the created/started/completed timestamps per card — the full rows contain complete card bodies and become very large on a busy board. Use kanban_get for the details of one card.",
     shape: {
       profil: profileSchema,
-      status: z.enum(LIST_STATUSES).optional()
+      status: z.enum(LIST_STATUSES).optional(),
+      zugewiesen_an: assigneeSchema.optional(),
+      mandant: z.string().min(1).max(TENANT_MAX).describe("tenant namespace filter (hermes --tenant)").optional(),
+      archiviert: z.boolean().optional().describe("include archived cards (hermes --archived); false/absent shows only active cards"),
+      sortierung: z.enum(LIST_SORTS).optional().describe("sort order for the listing (hermes --sort choices)"),
+      kompakt: z.boolean().optional().describe("return one compact row per card without body/result and other detail (default false)")
     }
   },
   {

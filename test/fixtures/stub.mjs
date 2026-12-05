@@ -26,6 +26,18 @@ if (mode === "echo") {
 } else if (mode === "log") {
   // A worker log longer than LOG_LINES_DEFAULT: exactly 250 numbered lines.
   for (let i = 1; i <= 250; i++) console.log(`L${i}`);
+} else if (mode === "listfull") {
+  // Two rows shaped like `hermes kanban list --json`: one full card (with the
+  // heavy body/result keys) and one missing every optional field.
+  console.log(JSON.stringify([
+    {
+      id: "t_full", title: "Full card", status: "done", assignee: "alpha", priority: 3,
+      created_at: 100, started_at: 200, completed_at: 300, tenant: "acme",
+      body: "a very long card body ".repeat(50), result: "shipped",
+      workspace_kind: "dir", workspace_path: "/srv/work", session_id: "local-abc"
+    },
+    { id: "t_min", title: "Minimal card", status: "ready" }
+  ]));
 } else if (mode === "kanban") {
   if (args.includes("boards")) {
     // Checked before the list branch: `boards list` also contains "list".

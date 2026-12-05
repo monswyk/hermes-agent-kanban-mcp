@@ -143,6 +143,14 @@ test("handshake exposes exactly the twenty-seven tools", async () => {
     // kanban_log's letzte_n bounds are enforced by the MCP schema itself.
     const badTail = await client.callTool({ name: "kanban_log", arguments: { profil: "alpha", id: "t_1", letzte_n: 0 } });
     assert.equal(badTail.isError, true);
+
+    // kanban_list gains filters and a compact mode; the sort enum is enforced
+    // by the MCP schema before any hermes call.
+    const compact = await client.callTool({ name: "kanban_list", arguments: { profil: "alpha", kompakt: true } });
+    assert.notEqual(compact.isError, true);
+    assert.match(compact.content[0].text, /t_1/);
+    const badSort = await client.callTool({ name: "kanban_list", arguments: { profil: "alpha", sortierung: "newest" } });
+    assert.equal(badSort.isError, true);
   } finally {
     await client.close();
   }

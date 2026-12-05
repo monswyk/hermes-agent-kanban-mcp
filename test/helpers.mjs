@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export function stageStubs() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hkm-stub-"));
   const src = path.join(here, "fixtures", "stub.mjs");
-  for (const mode of ["echo", "big", "sleep", "fail", "sanitize", "empty", "kanban", "log"]) {
+  for (const mode of ["echo", "big", "sleep", "fail", "sanitize", "empty", "kanban", "log", "listfull"]) {
     fs.copyFileSync(src, path.join(dir, `stub-${mode}.mjs`));
     fs.chmodSync(path.join(dir, `stub-${mode}.mjs`), 0o755);
   }

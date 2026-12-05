@@ -92,6 +92,76 @@ test("kanban_list rejects statuses outside the hermes enum", async () => {
   await assert.rejects(() => tools.kanban_list({ profil: "alpha", status: "archived-x" }), ValidationError);
 });
 
+// --- kanban_list filters and compact mode (flags verified against `list --help`).
+
+test("kanban_list filters map to --assignee, --tenant, --archived and --sort", async () => {
+  const echo = buildTools(cfg("echo"));
+  const one = await echo.kanban_list({ profil: "alpha", zugewiesen_an: "worker-a" });
+  assert.deepEqual(one.data.argv, ["-p", "alpha", "kanban", "list", "--assignee=worker-a", "--json"]);
+
+  const tenant = await echo.kanban_list({ profil: "alpha", mandant: "acme" });
+  assert.deepEqual(tenant.data.argv, ["-p", "alpha", "kanban", "list", "--tenant=acme", "--json"]);
+
+  // --archived is a bare flag: true adds it, false leaves it out.
+  const arch = await echo.kanban_list({ profil: "alpha", archiviert: true });
+  assert.deepEqual(arch.data.argv, ["-p", "alpha", "kanban", "list", "--archived", "--json"]);
+  const noArch = await echo.kanban_list({ profil: "alpha", archiviert: false });
+  assert.deepEqual(noArch.data.argv, ["-p", "alpha", "kanban", "list", "--json"]);
+
+  const sorted = await echo.kanban_list({ profil: "alpha", sortierung: "priority" });
+  assert.deepEqual(sorted.data.argv, ["-p", "alpha", "kanban", "list", "--sort=priority", "--json"]);
+
+  // All filters together keep the documented order.
+  const all = await echo.kanban_list({
+    profil: "alpha", status: "ready", zugewiesen_an: "worker-a", mandant: "acme",
+    archiviert: true, sortierung: "created-desc"
+  });
+  assert.deepEqual(all.data.argv, [
+    "-p", "alpha", "kanban", "list",
+    "--status=ready", "--assignee=worker-a", "--tenant=acme", "--archived", "--sort=created-desc", "--json"
+  ]);
+});
+
+test("kanban_list filter values are validated before any hermes call", async () => {
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", zugewiesen_an: "--assignee=x" }), ValidationError);
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", mandant: "" }), ValidationError);
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", mandant: "-x" }), ValidationError);
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", mandant: "t".repeat(201) }), /exceeds/);
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", sortierung: "newest" }), ValidationError);
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", archiviert: "yes" }), ValidationError);
+  await assert.rejects(() => failing.kanban_list({ profil: "alpha", kompakt: "no" }), ValidationError);
+});
+
+test("kanban_list kompakt=true keeps only the overview fields per card", async () => {
+  const real = buildTools(cfg("listfull"));
+  const full = await real.kanban_list({ profil: "alpha" });
+  assert.equal(full.ok, true);
+  // Default (kompakt absent) and kompakt=false keep every field.
+  assert.ok(full.data[0].body.includes("long card body"));
+  const off = await real.kanban_list({ profil: "alpha", kompakt: false });
+  assert.deepEqual(off.data, full.data);
+
+  const compact = await real.kanban_list({ profil: "alpha", kompakt: true });
+  assert.equal(compact.ok, true);
+  // Full card: only the eight overview keys survive; body/result/etc. are gone.
+  assert.deepEqual(compact.data[0], {
+    id: "t_full", title: "Full card", status: "done", assignee: "alpha", priority: 3,
+    created_at: 100, started_at: 200, completed_at: 300
+  });
+  // Card missing optional fields: the keys are absent, not null-filled.
+  assert.deepEqual(compact.data[1], { id: "t_min", title: "Minimal card", status: "ready" });
+  assert.equal("assignee" in compact.data[1], false);
+  // The text form matches the trimmed rows.
+  assert.deepEqual(JSON.parse(compact.text), compact.data);
+
+  // A non-array JSON answer passes through unchanged even with kompakt=true.
+  const echo = buildTools(cfg("echo"));
+  const obj = await echo.kanban_list({ profil: "alpha", kompakt: true });
+  assert.equal(obj.ok, true);
+  assert.deepEqual(obj.data.argv, ["-p", "alpha", "kanban", "list", "--json"]);
+});
+
 test("kanban_get maps to show --json and returns links + comments", async () => {
   const echo = buildTools(cfg("echo"));
   const call = await echo.kanban_get({ profil: "alpha", id: "t_1" });
