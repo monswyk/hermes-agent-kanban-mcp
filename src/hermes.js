@@ -36,16 +36,19 @@ function childEnv(cfg) {
 
 /**
  * Run `hermes -p <profile> <args...>` without a shell.
+ * opts.timeoutMs overrides cfg.timeoutMs for one call (used by the two
+ * auxiliary-LLM subcommands specify/decompose); otherwise the default applies.
  * Resolves to { ok, stdout, stderr, code, kind } — never rejects.
  */
-export function runHermes(cfg, profile, args) {
+export function runHermes(cfg, profile, args, opts = {}) {
   const argv = ["-p", profile, ...args];
+  const timeoutMs = opts.timeoutMs ?? cfg.timeoutMs;
   return new Promise((resolve) => {
     execFile(
       cfg.hermesBin,
       argv,
       {
-        timeout: cfg.timeoutMs,
+        timeout: timeoutMs,
         maxBuffer: 8 * 1024 * 1024,
         env: childEnv(cfg),
         shell: false,
@@ -64,7 +67,7 @@ export function runHermes(cfg, profile, args) {
             kind: "timeout",
             stdout: out,
             stderr: err,
-            message: `hermes timed out after ${cfg.timeoutMs} ms`
+            message: `hermes timed out after ${timeoutMs} ms`
           });
           return;
         }
@@ -101,8 +104,9 @@ export function runHermes(cfg, profile, args) {
 }
 
 // Shared helper: run a kanban subcommand and shape the result for tools.
-export async function kanbanCall(cfg, profile, subArgs) {
-  const res = await runHermes(cfg, profile, ["kanban", ...subArgs]);
+// opts.timeoutMs overrides cfg.timeoutMs for this one call (specify/decompose).
+export async function kanbanCall(cfg, profile, subArgs, opts = {}) {
+  const res = await runHermes(cfg, profile, ["kanban", ...subArgs], opts);
   if (!res.ok) return res;
   return res;
 }

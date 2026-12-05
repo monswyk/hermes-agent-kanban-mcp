@@ -73,6 +73,19 @@ test("timeout aborts the call", async () => {
   assert.match(res.message, /timed out after 300 ms/);
 });
 
+test("opts.timeoutMs overrides the config timeout for one call", async () => {
+  const sleepBin = stubBin(dir, "sleep"); // prints after ~5 s
+  // A long override beats a short config timeout: the call completes.
+  const long = await runHermes({ hermesBin: sleepBin, timeoutMs: 300 }, "alpha", ["kanban", "list"], { timeoutMs: 8000 });
+  assert.equal(long.ok, true);
+  assert.equal(long.stdout.trim(), "late");
+  // A short override beats a long config timeout and names the used value.
+  const short = await runHermes({ hermesBin: sleepBin, timeoutMs: 8000 }, "alpha", ["kanban", "list"], { timeoutMs: 300 });
+  assert.equal(short.ok, false);
+  assert.equal(short.kind, "timeout");
+  assert.match(short.message, /timed out after 300 ms/);
+});
+
 test("hermes failure returns stderr unchanged", async () => {
   const res = await runHermes({ hermesBin: stubBin(dir, "fail"), timeoutMs: 5000 }, "alpha", ["kanban", "list"]);
   assert.equal(res.ok, false);
