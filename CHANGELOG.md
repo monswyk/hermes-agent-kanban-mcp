@@ -10,6 +10,25 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+### Added
+
+- New tool `kanban_unblock` (`hermes kanban unblock [--reason=<grund>] -- <id>`):
+  releases cards parked in `blocked` or `scheduled`; the answer reads the card
+  back and states the resulting status (`ready`, or `todo` while an unfinished
+  parent remains).
+- New tools `kanban_specify` and `kanban_decompose` (`hermes kanban
+  specify|decompose --json -- <id>`): release a card parked in `triage` via
+  Hermes' auxiliary LLM (flesh it out, or split it into child tasks). They run
+  under the new `HKM_LLM_TIMEOUT_MS` budget (default 120 s); every other tool
+  keeps `HKM_TIMEOUT_MS`. Hermes errors pass through verbatim.
+- `kanban_set_status`: new target `scheduled` (`hermes kanban schedule`) and a
+  new optional `grund`, Hermes' free-text reason, accepted exactly for the
+  targets whose subcommand takes one (`scheduled`, `ready`, `blocked`).
+- `kanban_create`: `startstatus: "scheduled"` — since Hermes has no create flag
+  for it, the card is created blocked and immediately parked with
+  `hermes kanban schedule`; the new optional `grund` is that schedule reason. A
+  failing second step reports the card id and that it exists as `blocked`.
+
 ### Changed
 
 - `zod` raised to ^4.6.7, closing GHSA-mrhx-c7xc-m3w5 (high: memory exhaustion

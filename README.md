@@ -63,6 +63,7 @@ All configuration happens through environment variables:
 | `HKM_HERMES_BIN`  | no       | `hermes`    | Path to the hermes binary used for every `hermes -p <profile> …` call. A bare name must be resolvable in the child's `PATH`. |
 | `HKM_HERMES_HOME` | no       | auto-detect | Hermes home root: it holds `state.db` (profile `default`) and `profiles/<name>/state.db` (named profiles). Used for session reads; when set, it is also passed to hermes child processes as `HERMES_HOME` (some installs need this to resolve `-p <profile>`). |
 | `HKM_TIMEOUT_MS`  | no       | `30000`     | Timeout per hermes invocation. Must be an integer between 100 and 600000; anything else makes the server exit at startup with `HKM_TIMEOUT_MS must be an integer between 100 and 600000`. |
+| `HKM_LLM_TIMEOUT_MS` | no   | `120000`    | Timeout for the two tools that drive hermes' auxiliary LLM (`kanban_specify`, `kanban_decompose`); they can legitimately run far longer than other calls. Same integer rule and range as `HKM_TIMEOUT_MS`; every other tool keeps using it. |
 
 Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible `HERMES_HOME` of the running process (if it points inside a `profiles/<name>` directory, the parent root is used) → `~/.hermes`.
 
@@ -70,7 +71,7 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible `HER
 
 ## Tool reference
 
-Eleven tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
+Fourteen tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
 
 Common patterns: `profil` always matches `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; task ids match the same pattern; a value that starts with `-` is never a valid name or id.
 
@@ -127,7 +128,8 @@ Returns: one task view (`task`, `latest_summary`, `parents`, `children`, `commen
 | `beschreibung`   | string   | no       | ≤ 10000 characters |
 | `zugewiesen_an`  | string   | no       | id pattern; hermes decides whether the name can be assigned |
 | `eltern`         | string[] | no       | each entry matches the id pattern |
-| `startstatus`    | string   | no       | one of `triage`, `blocked`, `todo` — parks the new card out of the dispatcher's reach; `todo` is rejected at runtime (see below) |
+| `startstatus`    | string   | no       | one of `triage`, `blocked`, `scheduled`, `todo` — parks the new card out of the dispatcher's reach; `todo` is rejected at runtime (see below) |
+| `grund`          | string   | no       | ≤ 10000 characters; only with `startstatus: "scheduled"` — used as hermes' schedule reason, refused anywhere else |
 | `arbeitsbereich` | string   | no       | one of `scratch`, `worktree`, `dir` — the workspace kind for the worker |
 | `pfad`           | string   | no       | only with `arbeitsbereich: "dir"`: absolute path, no `..` segments, must be an existing directory (checked before hermes runs) |
 
@@ -142,7 +144,7 @@ Returns: JSON object of the created task.
 { "id": "t_new", "title": "Write changelog", "status": "ready", "…": "…" }
 ```
 
-**Parked cards — create, flesh out, release.** A card with an assignee normally lands in `ready` and the dispatcher starts it right away. To prepare a card first, park it at creation: `startstatus: "blocked"` (`--initial-status=blocked`) or `startstatus: "triage"` (`--triage`) — both keep the card out of reach even together with an assignee. Flesh it out with `kanban_edit` (title/body can be replaced in every non-archived status) and `kanban_comment`. The release path then depends on the park option. A `blocked` card is released from this server via `kanban_set_status` to `ready` (hermes `promote` accepts `todo` and `blocked`). A `triage` card has no release path through this server: `promote` refuses it (`cannot promote <id>: task is 'triage'; promote only applies to 'todo' or 'blocked'`) and `kanban_assign` never changes status, so the only way out of `triage` is hermes' own specifier automation (`hermes kanban specify`, deliberately not wrapped here). If you want to release the card yourself, park it as `blocked`. A card created with an unfinished parent lands in `todo` on its own and is promoted automatically when the parents complete — that is hermes' only path into `todo`, which is why `startstatus: "todo"` is refused with guidance instead of inventing one.
+**Parked cards — create, flesh out, release.** A card with an assignee normally lands in `ready` and the dispatcher starts it right away. To prepare a card first, park it at creation: `startstatus: "blocked"` (`--initial-status=blocked`), `startstatus: "triage"` (`--triage`) or `startstatus: "scheduled"` — all keep the card out of reach even together with an assignee. Flesh it out with `kanban_edit` (title/body can be replaced in every non-archived status) and `kanban_comment`. The release path then depends on the park option. A `blocked` card is released via `kanban_set_status` to `ready` or via `kanban_unblock`. There is no create flag for `scheduled`: the server creates the card blocked and immediately parks it with hermes `schedule` (the optional `grund` becomes hermes' reason comment); `kanban_unblock` releases it again, and if the scheduling step fails the answer names the id and states that the card exists as `blocked`. A `triage` card is released by `kanban_specify` or `kanban_decompose`, which run hermes' auxiliary LLM. A card created with an unfinished parent lands in `todo` on its own and is promoted automatically when the parents complete — that is hermes' only path into `todo`, which is why `startstatus: "todo"` is refused with guidance instead of inventing one.
 
 **Workspaces.** Without `arbeitsbereich` hermes keeps its default (`scratch`; on a project-scoped board the project's worktree). `worktree` asks for a git worktree; this server never sends a path with it because hermes does not expect one there. `dir` runs the worker in an existing directory given via `pfad`.
 
@@ -228,12 +230,13 @@ Edited t_new
 | -------- | ------ | -------- | ------ |
 | `profil` | string | yes      | as above, must exist |
 | `id`     | string | yes      | id pattern |
-| `status` | string | yes      | one of `todo`, `ready`, `review`, `done`, `blocked`, `triage` — but `todo` and `triage` are rejected at runtime (see below) |
+| `status` | string | yes      | one of `scheduled`, `ready`, `review`, `done`, `blocked`, `todo`, `triage` — but `todo` and `triage` are rejected at runtime (see below) |
+| `grund`  | string | no       | ≤ 10000 characters; hermes' reason note, accepted only with `scheduled`, `ready` and `blocked` — refused elsewhere instead of being silently dropped |
 
-Hermes command per target: `ready` → `kanban promote -- <id>`, `review` → `kanban request-review -- <id>`, `done` → `kanban complete -- <id>`, `blocked` → `kanban block -- <id>`.
+Hermes command per target: `scheduled` → `kanban schedule -- <id> [reason]`, `ready` → `kanban promote -- <id> [reason]`, `review` → `kanban request-review -- <id>`, `done` → `kanban complete -- <id>`, `blocked` → `kanban block -- <id> [reason]`. The optional `grund` is the free-text reason hermes records (for `block` it is also appended as a comment).
 Returns: hermes' stdout line as plain text.
 
-No subcommand moves an existing card to `todo` or into `triage`, so the tool refuses both with an error naming the real path instead of faking it: park at creation (`kanban_create` with `startstatus`) for triage, link an unfinished parent (hermes parks the child in `todo` itself) — and release parked `blocked`/`todo` cards back to `ready`. A card parked in `triage` can only be moved by hermes' own specifier (`hermes kanban specify`, not wrapped here).
+No subcommand moves an existing card to `todo` or into `triage`, so the tool refuses both with an error naming the real path instead of faking it: release a triage card via `kanban_specify` / `kanban_decompose` (park one at creation with `startstatus: "triage"`), and cards with unfinished parents are created in `todo` by hermes itself — `kanban_unblock` lands there too while a parent is open.
 
 ```json
 { "profil": "default", "id": "t_1", "status": "done" }
@@ -242,6 +245,38 @@ No subcommand moves an existing card to `todo` or into `triage`, so the tool ref
 ```text
 Completed t_1
 ```
+
+### kanban_unblock
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+| `grund`  | string | no       | ≤ 10000 characters; recorded by hermes as the unblock reason (`--reason=<grund>`) |
+
+Hermes command: `kanban unblock [--reason=<grund>] -- <id>`. Releases a card parked in `blocked` or `scheduled`; hermes moves it to `ready`, or keeps it in `todo` while an unfinished parent remains. The tool then reads the card back with `show --json` and appends `resulting status: ready` (or `todo`). A failed read-back never turns the successful release into an error — it adds a note instead.
+
+```json
+{ "profil": "default", "id": "t_1" }
+```
+
+```text
+Unblocked t_1
+resulting status: ready
+```
+
+### kanban_specify
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+
+Hermes command: `kanban specify --json -- <id>`. hermes' auxiliary specifier LLM fleshes out a card parked in `triage` and promotes it to `todo`; the JSON answer is returned as-is. Because this call drives an LLM it runs under its own timeout budget (`HKM_LLM_TIMEOUT_MS`, default 120 s). Hermes errors — e.g. no auxiliary model configured — pass through verbatim.
+
+### kanban_decompose
+
+Same arguments as `kanban_specify`. Hermes command: `kanban decompose --json -- <id>`. Instead of promoting one card, hermes' auxiliary LLM turns a triage card into a graph of child tasks; same timeout budget and error pass-through as `kanban_specify`.
 
 ### sessions_list
 
@@ -314,6 +349,7 @@ The argument names of this server are German and must be passed exactly as writt
 | `eltern`         | parents                                                    |
 | `eltern_id`      | parent id                                                  |
 | `kind_id`        | child id                                                   |
+| `grund`          | reason (hermes' free-text note where its subcommand takes one) |
 | `letzte_n`       | last n                                                     |
 | `startstatus`    | start status (parking at creation)                         |
 | `arbeitsbereich` | workspace kind                                             |
@@ -380,8 +416,8 @@ Optionally, one SSH key can serve several servers: in `authorized_keys`, restric
 
 ## Limitations and honest notes
 
-- `kanban_set_status` cannot set `todo` or `triage`: no hermes subcommand moves an existing card into either column (`promote` only accepts `todo`/`blocked` as sources). The tools refuse them with explanatory errors and name the real paths — park at creation via `startstatus`, or link an unfinished parent so hermes parks the child in `todo` itself.
-- Hermes' own triage-fleshing automation (`hermes kanban specify`) drives an auxiliary LLM inside Hermes; it is deliberately not wrapped here. A card parked in `triage` therefore has no release path through this server at all (`promote` refuses triage, `assign` leaves the status untouched): flesh out a parked card with `kanban_edit`, and park it as `blocked` if you want to release it yourself via `ready`.
+- `kanban_set_status` cannot set `todo` or `triage`: no hermes subcommand moves an existing card into either column (`promote` only accepts `todo`/`blocked` as sources). The tools refuse them with explanatory errors and name the real paths — release a triage card via `kanban_specify` / `kanban_decompose`, link an unfinished parent so hermes parks the child in `todo` itself, or land on `todo` via `kanban_unblock` while a parent is open.
+- `kanban_specify` and `kanban_decompose` drive an auxiliary LLM inside Hermes: they need that model configured in the Hermes install, their runtime is bounded by `HKM_LLM_TIMEOUT_MS` (default 120 s) rather than the normal timeout, and Hermes errors from them (e.g. no auxiliary model configured) are passed through verbatim.
 - The optional path form of hermes' workspace flag (`worktree:<path>`) is not exposed: `arbeitsbereich: "worktree"` always lets hermes choose the worktree location; only `dir` takes a `pfad`.
 - Board selection is not exposed, and there is nothing to expose: hermes keeps its boards **in the shared Hermes root** (`kanban/boards`, active slug in `kanban/current`), deliberately not per profile. Every tool call therefore works on the one currently active board, whichever profile it names — switching a board (`hermes kanban boards switch`) changes it for all profiles at once.
 - Profile names are matched exactly as given. The hermes CLI normalizes its `-p` argument to lowercase; this server does not, so `Alpha` is refused unless a profile by that exact name exists (fail closed rather than guessing).
@@ -408,7 +444,7 @@ src/config.js      startup configuration from the environment (no profile config
 src/validate.js    shared validation rules: patterns, status lists, length caps
 src/profiles.js    read-only profile resolution and existence checks
 src/hermes.js      the only place hermes is invoked (execFile, no shell), truncation, error sanitizing
-src/tools.js       eleven tool handlers mapping onto hermes subcommands or store queries
+src/tools.js       fourteen tool handlers mapping onto hermes subcommands or store queries
 src/sessions.js    read-only SQLite access to the session store
 test/helpers.mjs   staged stub binaries and a fixture session store for tests
 test/fixtures/stub.mjs  single stand-in source; behaviour is chosen by file name
@@ -421,7 +457,7 @@ test/validate.test.mjs  each pattern, list and cap in isolation
 test/integration.test.mjs end-to-end MCP handshake over stdio
 ```
 
-Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **68 tests, 68 pass**. See [docs/development.md](docs/development.md) for the change log.
+Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **79 tests, 79 pass**. See [docs/development.md](docs/development.md) for the change log.
 
 ## License
 

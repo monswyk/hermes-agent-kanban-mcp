@@ -2,9 +2,44 @@
 
 ## Current state
 
-v0.1.0 plus parked cards and workspaces: MCP server (stdio) for Hermes kanban and session reading; 11 tools, 68 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.1.0 plus parked cards, workspaces and the closed status gap: MCP server (stdio) for Hermes kanban and session reading; 14 tools, 79 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.1.0 — Separate timeout budget for auxiliary-LLM calls
+
+- What: config gained HKM_LLM_TIMEOUT_MS (default 120000, same integer rule as HKM_TIMEOUT_MS); runHermes/kanbanCall accept a per-call opts.timeoutMs override so one call can use the LLM budget without raising everyone's.
+- Why: hermes specify/decompose drive an auxiliary model and can plausibly exceed the 30 s default; raising the global default would mask genuinely stuck ordinary calls.
+- Key files: src/config.js, src/hermes.js.
+- Tests: 70 (previously 68).
+
+### v0.1.0 — set_status: scheduled target and grund reason
+
+- What: SET_STATUSES gained "scheduled" (mapped to `schedule -- <id> [reason]`); the new optional grund rides as hermes' positional free-text reason for schedule/promote/block only and is refused with a validation error for targets whose subcommand takes none.
+- Why: scheduled was unreachable from this server, and silently dropping a reason would lie about what hermes recorded (--help confirms which subcommands take one).
+- Key files: src/validate.js, src/tools.js, src/index.js.
+- Tests: 72 (previously 70).
+
+### v0.1.0 — New tool kanban_unblock with resulting-status read-back
+
+- What: kanban_unblock {profil, id, grund?} maps to `unblock [--reason=<grund>] -- <id>`; after success the card is read back via `show --json` and the answer states "resulting status: ready|todo"; a failed read-back keeps ok:true and adds a note.
+- Why: blocked/scheduled cards could not be released from this server, and hermes lands them in ready or todo depending on open parents — the client needs to know where it actually went.
+- Key files: src/tools.js, src/index.js, test/fixtures/stub.mjs.
+- Tests: 75 (previously 72).
+
+### v0.1.0 — New tools kanban_specify and kanban_decompose
+
+- What: {profil, id} each map to `specify --json -- <id>` / `decompose --json -- <id>`, run under cfg.llmTimeoutMs via the per-call override, and pass hermes errors (e.g. auxiliary model not configured) through verbatim.
+- Why: cards parked in triage had no release path through this server; both subcommands exist in hermes and drive its auxiliary LLM.
+- Key files: src/tools.js, src/index.js.
+- Tests: 77 (previously 75).
+
+### v0.1.0 — kanban_create startstatus 'scheduled' via create+schedule two-step
+
+- What: START_STATUSES/index enum gained "scheduled"; the documented sequence creates with --initial-status=blocked and immediately schedules the returned id (optional grund = schedule reason, rejected without scheduled). Step-two failure answers ok:false naming the id and that the card exists as blocked; success reports the read-back status.
+- Why: hermes create has no flag for a scheduled initial status (--help lists only blocked/running), so parking must be a two-step — and a half-applied park must never look like success.
+- Key files: src/tools.js, src/index.js, test/fixtures/stub.mjs.
+- Tests: 79 (previously 77).
 
 ### v0.1.0 — Empty-output guard: kanban_link covered over MCP too
 
