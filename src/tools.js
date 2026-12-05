@@ -11,11 +11,15 @@ import {
   assertWorkspacePath,
   assertText,
   assertRequiredText,
+  assertInt,
   assertBulkIds,
   START_STATUSES,
   WORKSPACE_KINDS,
   SET_STATUSES,
   LIST_STATUSES,
+  LOG_LINES_DEFAULT,
+  LOG_LINES_MAX,
+  HERMES_OUT_MAX,
   TITLE_MAX,
   TEXT_MAX,
   PROFILE_RE,
@@ -70,6 +74,17 @@ function omitHeartbeats(data, keep) {
   const omitted = data.events.length - kept.length;
   if (omitted === 0) return data;
   return { ...data, events: kept, heartbeats_omitted: omitted };
+}
+
+// kanban_log line cap on top of hermes' byte tail: keep the last N lines and
+// name how many older ones were dropped so the answer never looks complete
+// when it is not. Output without more than N lines comes back unchanged; an
+// empty log stays an empty ok (toResult turns a blank text into "ok").
+function tailLines(text, n) {
+  const trimmed = String(text ?? "").trimEnd();
+  const lines = trimmed ? trimmed.split("\n") : [];
+  if (lines.length <= n) return { ok: true, text: trimmed };
+  return { ok: true, text: `[last ${n} of ${lines.length} lines]\n${lines.slice(-n).join("\n")}` };
 }
 
 // kanban_set_status -> real subcommands (each shape taken from its --help).
@@ -472,6 +487,73 @@ export function buildTools(cfg) {
       const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
       const res = await kanbanCall(cfg, profile, ["archive", "--", id, ...extra]);
       return res.ok ? okText(res, `ok: archived ${id}`) : hermesError(res);
+    },
+
+    // --- Read-only board views (each subcommand verified against its --help).
+    // stats/assignees take no arguments beyond the profile; runs/diagnostics
+    // offer --json, context and log are text-only in hermes — parseOrText keeps
+    // those as plain text. hermes' extra filters (runs --state-type/--state-name,
+    // diagnostics --severity/--task, boards list --all) are not exposed here.
+
+    // Per-status and per-assignee counts plus oldest-ready age of the board.
+    async kanban_stats(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const res = await kanbanCall(cfg, profile, ["stats", "--json"]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    // Attempt history of one card: one entry per run (profile, outcome, times).
+    async kanban_runs(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const res = await kanbanCall(cfg, profile, ["runs", "--json", "--", id]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    // The full context a dispatched worker sees: title + body + parent results
+    // + comments. Text-only in hermes (no --json), so it passes through as text.
+    async kanban_context(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const res = await kanbanCall(cfg, profile, ["context", "--", id]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    // Worker log of one card. Two caps stack: hermes' --tail is byte-based
+    // (type=int per --help), so it gets the existing HERMES_OUT_MAX budget —
+    // that keeps the real end of a long log instead of runHermes' head-cut —
+    // and on top of it the answer is line-capped to letzte_n lines. A card
+    // without a worker log yields hermes' "(no log …)" error unchanged.
+    async kanban_log(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const n = assertInt(args.letzte_n, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n");
+      const res = await kanbanCall(cfg, profile, ["log", opt("tail", HERMES_OUT_MAX), "--", id]);
+      if (!res.ok) return hermesError(res);
+      return tailLines(res.stdout, n);
+    },
+
+    // Active diagnostics the dispatcher recorded on the board.
+    async kanban_diagnostics(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const res = await kanbanCall(cfg, profile, ["diagnostics", "--json"]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    // Hermes' own view of who works on the board: profiles plus per-profile
+    // task counts. Distinct from profiles_list (filesystem scan, no counts).
+    async kanban_assignees(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const res = await kanbanCall(cfg, profile, ["assignees", "--json"]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
+    },
+
+    // Boards of the profile's Hermes home with task counts — list only; board
+    // switching, creation and deletion are deliberately not wrapped.
+    async kanban_boards(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const res = await kanbanCall(cfg, profile, ["boards", "list", "--json"]);
+      return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
 
     async sessions_list(args) {

@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { loadConfig } from "./config.js";
 import { buildTools } from "./tools.js";
-import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, WORKSPACE_KINDS, BULK_IDS_MAX } from "./validate.js";
+import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, WORKSPACE_KINDS, BULK_IDS_MAX, LOG_LINES_DEFAULT, LOG_LINES_MAX } from "./validate.js";
 
 const profileSchema = z
   .string()
@@ -165,6 +165,48 @@ const TOOL_DEFS = [
     description:
       "Archive one or more cards (hermes kanban archive): they leave the board's active views but stay on the board, readable with kanban_list status='archived'. The optional weitere_ids archives several cards in one hermes call (repeated ids). Hermes' permanent-delete mode (--rm) is not exposed.",
     shape: { profil: profileSchema, id: idSchema, weitere_ids: weitereIdsSchema }
+  },
+  {
+    name: "kanban_stats",
+    description:
+      "Board statistics of the profile's current board (hermes kanban stats --json): task counts per status, counts per assignee, and how long the oldest ready card has been waiting. Read-only.",
+    shape: { profil: profileSchema }
+  },
+  {
+    name: "kanban_runs",
+    description:
+      "Attempt history of one card (hermes kanban runs --json): one entry per run with profile, status/outcome, start and end times, summary and error. Read-only; hermes' optional state-type/state-name run filters are not exposed here.",
+    shape: { profil: profileSchema, id: idSchema }
+  },
+  {
+    name: "kanban_context",
+    description:
+      "The full context a dispatched worker sees for a card (hermes kanban context): title, body, parent results and comments. Hermes prints it as plain text — there is no JSON mode — so the answer passes through unchanged; expect it to be large.",
+    shape: { profil: profileSchema, id: idSchema }
+  },
+  {
+    name: "kanban_log",
+    description:
+      `Worker log of one card (hermes kanban log). The output is tail-capped twice: hermes' byte-based --tail gets the standard output budget so a long log keeps its real end, then only the last letzte_n lines are returned (default ${LOG_LINES_DEFAULT}, at most ${LOG_LINES_MAX}); when older lines were dropped the answer starts with a marker naming how many. A card that never spawned a worker returns hermes' '(no log …)' line as an error.`,
+    shape: { profil: profileSchema, id: idSchema, letzte_n: z.number().int().min(1).max(LOG_LINES_MAX).optional() }
+  },
+  {
+    name: "kanban_diagnostics",
+    description:
+      "Active diagnostics on the profile's current board (hermes kanban diagnostics --json): warnings, errors and critical issues the dispatcher detected, grouped per task; an empty list means nothing is flagged. Read-only — hermes' severity/task filters are not exposed, so every severity comes back.",
+    shape: { profil: profileSchema }
+  },
+  {
+    name: "kanban_assignees",
+    description:
+      "Hermes' view of who works on the board (hermes kanban assignees --json): the union of profiles Hermes knows and current assignees on this board, each with per-status task counts and an on_disk flag. Unlike profiles_list — a filesystem scan of the Hermes home without counts — this is what hermes itself sees, including assignees that have no profile directory.",
+    shape: { profil: profileSchema }
+  },
+  {
+    name: "kanban_boards",
+    description:
+      "List the kanban boards in the profile's Hermes home with per-status task counts and which one is current (hermes kanban boards list --json). Listing only — switching, creating, deleting or renaming boards is deliberately not exposed by this server; archived boards are hidden (hermes' --all is not used).",
+    shape: { profil: profileSchema }
   },
   {
     name: "sessions_list",

@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the twenty tools", async () => {
+test("handshake exposes exactly the twenty-seven tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -44,19 +44,26 @@ test("handshake exposes exactly the twenty tools", async () => {
       [
         "kanban_archive",
         "kanban_assign",
+        "kanban_assignees",
+        "kanban_boards",
         "kanban_comment",
+        "kanban_context",
         "kanban_create",
         "kanban_decompose",
+        "kanban_diagnostics",
         "kanban_edit",
         "kanban_get",
         "kanban_link",
         "kanban_list",
+        "kanban_log",
         "kanban_reassign",
         "kanban_reclaim",
         "kanban_reopen_review",
         "kanban_request_changes",
+        "kanban_runs",
         "kanban_set_status",
         "kanban_specify",
+        "kanban_stats",
         "kanban_unblock",
         "kanban_unlink",
         "profiles_list",
@@ -127,6 +134,15 @@ test("handshake exposes exactly the twenty tools", async () => {
     });
     assert.notEqual(bulk.isError, true);
     assert.match(bulk.content[0].text, /"archive","--","t_1","t_2"/);
+
+    // The read-only views reach hermes over stdio and pass its JSON through.
+    const stats = await client.callTool({ name: "kanban_stats", arguments: { profil: "alpha" } });
+    assert.notEqual(stats.isError, true);
+    assert.match(stats.content[0].text, /by_status/);
+
+    // kanban_log's letzte_n bounds are enforced by the MCP schema itself.
+    const badTail = await client.callTool({ name: "kanban_log", arguments: { profil: "alpha", id: "t_1", letzte_n: 0 } });
+    assert.equal(badTail.isError, true);
   } finally {
     await client.close();
   }

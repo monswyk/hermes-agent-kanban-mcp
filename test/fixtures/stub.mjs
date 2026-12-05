@@ -23,8 +23,25 @@ if (mode === "echo") {
 } else if (mode === "empty") {
   // Success with no stdout at all — like `hermes kanban comment`. The server
   // must still return one non-empty text entry to the MCP client.
+} else if (mode === "log") {
+  // A worker log longer than LOG_LINES_DEFAULT: exactly 250 numbered lines.
+  for (let i = 1; i <= 250; i++) console.log(`L${i}`);
 } else if (mode === "kanban") {
-  if (args.includes("list")) {
+  if (args.includes("boards")) {
+    // Checked before the list branch: `boards list` also contains "list".
+    console.log(JSON.stringify([{ slug: "default", name: "Default", is_current: true, total: 3 }]));
+  } else if (args.includes("stats")) {
+    console.log(JSON.stringify({ by_status: { ready: 1 }, by_assignee: {}, oldest_ready_age_seconds: 5, now: 1000 }));
+  } else if (args.includes("runs")) {
+    console.log(JSON.stringify([{ id: 7, profile: "alpha", outcome: "completed", summary: "done" }]));
+  } else if (args.includes("diagnostics")) {
+    console.log(JSON.stringify([{ task_id: null, dispatch_profiles: "any", diagnostics: [] }]));
+  } else if (args.includes("assignees")) {
+    console.log(JSON.stringify([{ name: "alpha", on_disk: true, counts: { ready: 1 } }]));
+  } else if (args.includes("context")) {
+    // Text-only in hermes — the server must pass it through as text.
+    console.log("# Kanban task t_1\n## Body\nthe worker sees this");
+  } else if (args.includes("list")) {
     console.log(JSON.stringify([{ id: "t_1", title: "One", status: "ready" }]));
   } else if (args.includes("show")) {
     const idx = args.indexOf("show");

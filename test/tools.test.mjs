@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildTools } from "../src/tools.js";
-import { ValidationError } from "../src/validate.js";
+import { ValidationError, HERMES_OUT_MAX, LOG_LINES_DEFAULT, LOG_LINES_MAX } from "../src/validate.js";
 import { stageStubs, stubBin, touchCanary, makeHermesRoot, addProfile } from "./helpers.mjs";
 
 const dir = stageStubs();
@@ -745,6 +745,142 @@ test("ids starting with '-' are rejected by validation, never reaching hermes", 
 test("hermes errors are surfaced with unchanged stderr text", async () => {
   const tools = buildTools(cfg("fail"));
   const res = await tools.kanban_list({ profil: "alpha" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /boom: simulated failure/);
+});
+
+// --- Read-only board views (each argv verified against `hermes kanban <sub> --help`).
+
+test("kanban_stats maps to stats --json and parses the JSON answer", async () => {
+  const echo = buildTools(cfg("echo"));
+  const call = await echo.kanban_stats({ profil: "alpha" });
+  assert.deepEqual(call.data.argv, ["-p", "alpha", "kanban", "stats", "--json"]);
+
+  const real = buildTools(cfg("kanban"));
+  const stats = await real.kanban_stats({ profil: "alpha" });
+  assert.equal(stats.ok, true);
+  assert.deepEqual(stats.data.by_status, { ready: 1 });
+  assert.equal(stats.data.oldest_ready_age_seconds, 5);
+
+  const failing = buildTools(cfg("fail"));
+  const res = await failing.kanban_stats({ profil: "alpha" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /boom: simulated failure/);
+});
+
+test("kanban_runs maps to runs --json with the id after '--'", async () => {
+  const echo = buildTools(cfg("echo"));
+  const call = await echo.kanban_runs({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(call.data.argv, ["-p", "alpha", "kanban", "runs", "--json", "--", "t_1"]);
+
+  const real = buildTools(cfg("kanban"));
+  const runs = await real.kanban_runs({ profil: "alpha", id: "t_1" });
+  assert.equal(runs.ok, true);
+  assert.deepEqual(runs.data, [{ id: 7, profile: "alpha", outcome: "completed", summary: "done" }]);
+
+  // Malformed ids never reach hermes; hermes errors pass through.
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_runs({ profil: "alpha", id: "--json" }), ValidationError);
+  const res = await failing.kanban_runs({ profil: "alpha", id: "t_1" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /boom: simulated failure/);
+});
+
+test("kanban_context maps to context and keeps hermes' plain text", async () => {
+  const echo = buildTools(cfg("echo"));
+  const call = await echo.kanban_context({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(call.data.argv, ["-p", "alpha", "kanban", "context", "--", "t_1"]);
+
+  // hermes has no --json for context: the text answer must not be forced into data.
+  const real = buildTools(cfg("kanban"));
+  const ctx = await real.kanban_context({ profil: "alpha", id: "t_1" });
+  assert.equal(ctx.ok, true);
+  assert.equal(ctx.data, undefined);
+  assert.match(ctx.text, /^# Kanban task t_1\n## Body\nthe worker sees this$/);
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_context({ profil: "alpha", id: "-x" }), ValidationError);
+});
+
+test("kanban_log passes hermes' byte --tail and caps the answer to letzte_n lines", async () => {
+  const echo = buildTools(cfg("echo"));
+  // Log output is always handled as text (hermes has no --json for it), so the
+  // echoed argv comes back inside .text.
+  const call = await echo.kanban_log({ profil: "alpha", id: "t_1" });
+  // The byte budget is exactly HERMES_OUT_MAX so runHermes' own cap never bites.
+  assert.deepEqual(JSON.parse(call.text).argv, ["-p", "alpha", "kanban", "log", `--tail=${HERMES_OUT_MAX}`, "--", "t_1"]);
+
+  // Stub log: 250 numbered lines. Explicit letzte_n keeps exactly the tail and
+  // names how many older lines were dropped.
+  const real = buildTools(cfg("log"));
+  const three = await real.kanban_log({ profil: "alpha", id: "t_1", letzte_n: 3 });
+  assert.equal(three.ok, true);
+  assert.equal(three.text, "[last 3 of 250 lines]\nL248\nL249\nL250");
+
+  // Omitted letzte_n applies LOG_LINES_DEFAULT.
+  const dflt = await real.kanban_log({ profil: "alpha", id: "t_1" });
+  assert.match(dflt.text, new RegExp(`^\\[last ${LOG_LINES_DEFAULT} of 250 lines\\]\\nL${250 - LOG_LINES_DEFAULT + 1}\\b`));
+
+  // Within the cap the output is unchanged — no marker.
+  const all = await real.kanban_log({ profil: "alpha", id: "t_1", letzte_n: 250 });
+  assert.equal(all.text.split("\n").length, 250);
+  assert.doesNotMatch(all.text, /^\[last /);
+
+  // Bounds are enforced before any hermes call; malformed ids likewise.
+  const failing = buildTools(cfg("fail"));
+  for (const bad of [0, -1, LOG_LINES_MAX + 1, 1.5]) {
+    await assert.rejects(() => failing.kanban_log({ profil: "alpha", id: "t_1", letzte_n: bad }), ValidationError);
+  }
+  await assert.rejects(() => failing.kanban_log({ profil: "alpha", id: "--tail=1" }), ValidationError);
+
+  // A card without a worker log: hermes' error line passes through unchanged.
+  const res = await failing.kanban_log({ profil: "alpha", id: "t_1" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /boom: simulated failure/);
+});
+
+test("kanban_diagnostics maps to diagnostics --json (all severities)", async () => {
+  const echo = buildTools(cfg("echo"));
+  const call = await echo.kanban_diagnostics({ profil: "alpha" });
+  assert.deepEqual(call.data.argv, ["-p", "alpha", "kanban", "diagnostics", "--json"]);
+
+  const real = buildTools(cfg("kanban"));
+  const diag = await real.kanban_diagnostics({ profil: "alpha" });
+  assert.equal(diag.ok, true);
+  assert.deepEqual(diag.data, [{ task_id: null, dispatch_profiles: "any", diagnostics: [] }]);
+
+  const failing = buildTools(cfg("fail"));
+  const res = await failing.kanban_diagnostics({ profil: "alpha" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /boom: simulated failure/);
+});
+
+test("kanban_assignees maps to assignees --json", async () => {
+  const echo = buildTools(cfg("echo"));
+  const call = await echo.kanban_assignees({ profil: "alpha" });
+  assert.deepEqual(call.data.argv, ["-p", "alpha", "kanban", "assignees", "--json"]);
+
+  const real = buildTools(cfg("kanban"));
+  const who = await real.kanban_assignees({ profil: "alpha" });
+  assert.equal(who.ok, true);
+  assert.deepEqual(who.data, [{ name: "alpha", on_disk: true, counts: { ready: 1 } }]);
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_assignees({ profil: "beta" }), /unknown profile 'beta'/);
+});
+
+test("kanban_boards maps to boards list --json and never to the write forms", async () => {
+  const echo = buildTools(cfg("echo"));
+  const call = await echo.kanban_boards({ profil: "alpha" });
+  assert.deepEqual(call.data.argv, ["-p", "alpha", "kanban", "boards", "list", "--json"]);
+
+  const real = buildTools(cfg("kanban"));
+  const boards = await real.kanban_boards({ profil: "alpha" });
+  assert.equal(boards.ok, true);
+  assert.deepEqual(boards.data, [{ slug: "default", name: "Default", is_current: true, total: 3 }]);
+
+  const failing = buildTools(cfg("fail"));
+  const res = await failing.kanban_boards({ profil: "alpha" });
   assert.equal(res.ok, false);
   assert.match(res.error, /boom: simulated failure/);
 });
