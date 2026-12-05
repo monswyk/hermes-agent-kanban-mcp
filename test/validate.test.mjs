@@ -6,12 +6,17 @@ import {
   assertSessionId,
   assertStatus,
   assertChoice,
+  assertTenant,
   assertWorkspacePath,
   assertText,
   assertRequiredText,
   assertInt,
   assertBulkIds,
   BULK_IDS_MAX,
+  LIST_SORTS,
+  LOG_LINES_DEFAULT,
+  LOG_LINES_MAX,
+  TENANT_MAX,
   SET_STATUSES,
   START_STATUSES,
   WORKSPACE_KINDS,
@@ -121,5 +126,38 @@ test("bulk ids: primary-id repeat is refused with the id named", () => {
   // Non-array values are refused, not iterated over.
   for (const bad of ["t_2", { a: 1 }, 7, null]) {
     assert.throws(() => assertBulkIds(bad), /must be an array/);
+  }
+});
+
+test("list sort enum matches the --sort choices in hermes kanban list --help", () => {
+  assert.deepEqual(LIST_SORTS, [
+    "assignee", "completed-desc", "created", "created-desc",
+    "priority", "priority-desc", "status", "title", "updated"
+  ]);
+  for (const s of LIST_SORTS) assert.equal(assertChoice(s, LIST_SORTS, "sortierung"), s);
+  for (const bad of ["completed", "created-asc", "PRIORITY", "", "id"]) {
+    assert.throws(() => assertChoice(bad, LIST_SORTS, "sortierung"), ValidationError);
+  }
+});
+
+test("log tail bounds: default and maximum are usable integer ranges", () => {
+  // The constants themselves must sit inside the pattern every caller enforces.
+  assert.ok(Number.isInteger(LOG_LINES_DEFAULT) && LOG_LINES_DEFAULT >= 1);
+  assert.ok(Number.isInteger(LOG_LINES_MAX) && LOG_LINES_MAX >= LOG_LINES_DEFAULT);
+  // Omitted -> default; at both bounds -> accepted; outside -> refused.
+  assert.equal(assertInt(undefined, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), LOG_LINES_DEFAULT);
+  assert.equal(assertInt(1, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), 1);
+  assert.equal(assertInt(LOG_LINES_MAX, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), LOG_LINES_MAX);
+  for (const bad of [0, -5, LOG_LINES_MAX + 1, 1.5, "20"]) {
+    assert.throws(() => assertInt(bad, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), ValidationError);
+  }
+});
+
+test("tenant: free text but non-empty, capped and never option-shaped", () => {
+  assert.equal(assertTenant("moncarta"), "moncarta");
+  assert.equal(assertTenant("proj.sub-x"), "proj.sub-x"); // dots are fine inside
+  assert.equal(assertTenant("x".repeat(TENANT_MAX)).length, TENANT_MAX);
+  for (const bad of ["", "--tenant", "-", "-x", "x".repeat(TENANT_MAX + 1), 7, null, undefined]) {
+    assert.throws(() => assertTenant(bad), ValidationError);
   }
 });

@@ -25,6 +25,32 @@ export const START_STATUSES = ["triage", "blocked", "scheduled", "todo"];
 // Workspace kinds kanban_create accepts (`--workspace scratch|worktree|dir:<path>`).
 export const WORKSPACE_KINDS = ["scratch", "worktree", "dir"];
 
+// Sort orders `hermes kanban list --sort` accepts (choices taken from its --help;
+// hermes' own default is priority, which the tool leaves to hermes by omitting
+// the flag).
+export const LIST_SORTS = [
+  "assignee",
+  "completed-desc",
+  "created",
+  "created-desc",
+  "priority",
+  "priority-desc",
+  "status",
+  "title",
+  "updated"
+];
+
+// Tail bounds for kanban_log: how many lines of a worker log the tool returns
+// at most (default when letzte_n is omitted, and the highest accepted value).
+// On top of that hermes' own --tail caps bytes — it gets HERMES_OUT_MAX — so a
+// line count beyond what fits in that byte window simply yields fewer lines.
+export const LOG_LINES_DEFAULT = 200;
+export const LOG_LINES_MAX = 1000;
+
+// Tenant namespaces are free text for hermes (`list --tenant` takes no choices),
+// but they still reach argv: keep them short and never starting with "-".
+export const TENANT_MAX = 200;
+
 // Statuses `hermes kanban list --status` accepts (taken from its --help).
 export const LIST_STATUSES = [
   "archived",
@@ -81,6 +107,16 @@ export function assertSessionId(value) {
 
 export function assertStatus(value, allowed = SET_STATUSES) {
   return assertChoice(value, allowed, "status");
+}
+
+// Tenant namespace for list filtering: free text in hermes, but it still rides
+// into argv as an option value — non-empty, length-capped, no leading "-" so it
+// can never be parsed back as a flag.
+export function assertTenant(value, label = "mandant") {
+  if (typeof value !== "string" || value.length === 0) fail(`${label} must be a non-empty string`);
+  if (value.length > TENANT_MAX) fail(`${label} exceeds ${TENANT_MAX} characters`);
+  if (value.startsWith("-")) fail(`${label} must not start with '-'`);
+  return value;
 }
 
 // String-shape checks for a workspace directory path; the existence check runs
