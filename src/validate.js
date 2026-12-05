@@ -48,8 +48,143 @@ export const LOG_LINES_DEFAULT = 200;
 export const LOG_LINES_MAX = 1000;
 
 // Tenant namespaces are free text for hermes (`list --tenant` takes no choices),
-// but they still reach argv: keep them short and never starting with "-".
+// but they still reach argv: keep them short and never starting with "-". The
+// idempotency key follows the same shape rules — one bounded option value.
 export const TENANT_MAX = 200;
+export const KEY_MAX = 200;
+
+// Shared rules for short free-text option values (tenant, idempotency key):
+// non-empty, length-capped, never starting with "-" so the value can not be
+// parsed back as a flag.
+function assertOptionWord(value, label, max) {
+  if (typeof value !== "string" || value.length === 0) fail(`${label} must be a non-empty string`);
+  if (value.length > max) fail(`${label} exceeds ${max} characters`);
+  if (value.startsWith("-")) fail(`${label} must not start with '-'`);
+  return value;
+}
+
+// --- Dispatch options (kanban_create / kanban_edit / kanban_set_model) ------
+// Every rule below mirrors a flag verified in `hermes kanban <sub> --help`;
+// values reach argv as single --name=value tokens, so all of them also refuse
+// a leading "-".
+
+// Priority tiebreaker: hermes parses --priority as a plain int of any size;
+// these generous symmetric bounds only keep the value meaningful.
+export const PRIORITY_MIN = -1000000;
+export const PRIORITY_MAX = 1000000;
+
+// Skills: repeatable `--skill`, each a skill id, at most SKILLS_MAX entries.
+export const SKILLS_MAX = 20;
+
+export function assertSkills(value, label = "skills") {
+  if (!Array.isArray(value)) fail(`${label} must be an array of skill names`);
+  if (value.length > SKILLS_MAX) fail(`${label} holds at most ${SKILLS_MAX} skills`);
+  value.forEach((skill) => assertId(skill, label));
+  return value;
+}
+
+// Per-task runtime cap: seconds (300) or a duration (90s, 30m, 2h, 1d) — the
+// accepted forms of hermes' _parse_duration. A plain integer (the natural JSON
+// number) is accepted as seconds too. The parsed value must be positive: a cap
+// of 0 would SIGTERM the worker the moment it starts. Returns the string form
+// that goes into argv.
+export const DURATION_RE = /^[0-9]+(\.[0-9]+)?[smhd]?$/;
+const DURATION_UNITS = { s: 1, m: 60, h: 3600, d: 86400 };
+
+export function assertDuration(value, label = "max_laufzeit") {
+  if (typeof value === "number") {
+    if (!Number.isInteger(value) || value < 1) {
+      fail(`${label} as a number must be a positive whole number of seconds`);
+    }
+    return String(value);
+  }
+  if (typeof value !== "string" || !DURATION_RE.test(value)) {
+    fail(`${label} must be seconds (300) or a duration like 90s, 30m, 2h, 1d`);
+  }
+  const unit = DURATION_UNITS[value.slice(-1)] ?? 1; // bare digits: no suffix
+  if (!(parseFloat(value) * unit > 0)) fail(`${label} must be greater than 0`);
+  return value;
+}
+
+// Circuit-breaker override (--max-retries) and goal-loop turn budget
+// (--goal-max-turns): plain ints; the caps keep them within sane dispatch
+// config, hermes itself sets no upper bound.
+export const RETRIES_MAX = 1000;
+export const GOAL_TURNS_MAX = 1000;
+
+// Model and provider names (--model, --provider): must not start with "-",
+// no whitespace, printable safe charset — real ids like "claude-sonnet-4.5",
+// "openrouter/qwen/qwen3-235b" or "llama3.2:3b" all match. The clear word
+// "none" (set-model) matches as a side effect.
+export const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$/;
+
+export function assertModelName(value, label) {
+  if (typeof value !== "string" || !MODEL_RE.test(value)) {
+    fail(`${label} must match ^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$ (no spaces, never starting with '-')`);
+  }
+  return value;
+}
+
+// Completion contract: exactly the three forms hermes' own validator accepts
+// (kanban_pr_acceptance.py): local-only, OWNER/REPO, or an exact GitHub PR URL.
+export const CONTRACT_RE =
+  /^(local-only|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*)$/;
+
+export function assertContract(value, label = "abschlussvertrag") {
+  if (typeof value !== "string" || !CONTRACT_RE.test(value)) {
+    fail(`${label} must be 'local-only', OWNER/REPO, or an exact https://github.com/OWNER/REPO/pull/N URL`);
+  }
+  return value; // every CONTRACT_RE alternative starts with a letter or digit
+}
+
+// Branch names (--branch) reach git as a ref, so the rules of
+// `git check-ref-format` apply, in the argv-safe form: no leading "-" (option
+// injection), no spaces/control/format characters, no "..", "//", "@{", no
+// leading or trailing "/", and per-component rules (no leading ".", no
+// trailing "." or ".lock", component not exactly "@").
+export const BRANCH_MAX = 255;
+
+export function assertGitRef(value, label = "branch") {
+  if (typeof value !== "string" || value.length === 0) fail(`${label} must be a non-empty string`);
+  if (value.length > BRANCH_MAX) fail(`${label} exceeds ${BRANCH_MAX} characters`);
+  if (value.startsWith("-")) fail(`${label} must not start with '-'`);
+  if (/[\s~^:?*[\]]/.test(value) || /[\x00-\x1f\x7f\\]/.test(value)) {
+    fail(`${label} must not contain spaces, control characters or any of ~ ^ : ? * [ ] \\`);
+  }
+  if (value.startsWith("/")) fail(`${label} must not start with '/'`);
+  if (value.endsWith("/")) fail(`${label} must not end with '/'`);
+  if (value.includes("..")) fail(`${label} must not contain '..'`);
+  if (value.includes("//")) fail(`${label} must not contain '//'`);
+  if (value.includes("@{")) fail(`${label} must not contain '@{'`);
+  for (const seg of value.split("/")) {
+    if (seg === "@") fail(`${label} must not contain a path component '@'`);
+    if (seg.startsWith(".")) fail(`${label} path components must not start with '.'`);
+    if (seg.endsWith(".") || seg.endsWith(".lock")) {
+      fail(`${label} path components must not end with '.' or '.lock'`);
+    }
+  }
+  return value;
+}
+
+// metadaten for kanban_edit (hermes edit --metadata): a plain JSON object
+// stored on the latest completed run. It travels as ONE argv token, so its
+// serialized form is size-capped. Returns the JSON string that goes into argv.
+export const METADATA_MAX = 20000;
+
+export function assertMetadata(value, label = "metadaten") {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    fail(`${label} must be a plain JSON object`);
+  }
+  let json;
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    fail(`${label} must be JSON-serializable`);
+  }
+  if (json === undefined || json === "{}") fail(`${label} must be a non-empty plain JSON object`);
+  if (json.length > METADATA_MAX) fail(`${label} exceeds ${METADATA_MAX} characters when serialized`);
+  return json;
+}
 
 // Statuses `hermes kanban list --status` accepts (taken from its --help).
 export const LIST_STATUSES = [
@@ -115,13 +250,14 @@ export function assertStatus(value, allowed = SET_STATUSES) {
 }
 
 // Tenant namespace for list filtering: free text in hermes, but it still rides
-// into argv as an option value — non-empty, length-capped, no leading "-" so it
-// can never be parsed back as a flag.
+// into argv as an option value — the shared option-word rules apply.
 export function assertTenant(value, label = "mandant") {
-  if (typeof value !== "string" || value.length === 0) fail(`${label} must be a non-empty string`);
-  if (value.length > TENANT_MAX) fail(`${label} exceeds ${TENANT_MAX} characters`);
-  if (value.startsWith("-")) fail(`${label} must not start with '-'`);
-  return value;
+  return assertOptionWord(value, label, TENANT_MAX);
+}
+
+// Idempotency key for kanban_create: same shape rules as a tenant value.
+export function assertKey(value, label = "idempotenz_schluessel") {
+  return assertOptionWord(value, label, KEY_MAX);
 }
 
 // String-shape checks for a workspace directory path; the existence check runs

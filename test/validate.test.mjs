@@ -7,6 +7,13 @@ import {
   assertStatus,
   assertChoice,
   assertTenant,
+  assertKey,
+  assertSkills,
+  assertDuration,
+  assertModelName,
+  assertContract,
+  assertGitRef,
+  assertMetadata,
   assertWorkspacePath,
   assertText,
   assertRequiredText,
@@ -17,6 +24,12 @@ import {
   LOG_LINES_DEFAULT,
   LOG_LINES_MAX,
   TENANT_MAX,
+  SKILLS_MAX,
+  PRIORITY_MIN,
+  PRIORITY_MAX,
+  RETRIES_MAX,
+  GOAL_TURNS_MAX,
+  METADATA_MAX,
   SET_STATUSES,
   START_STATUSES,
   WORKSPACE_KINDS,
@@ -160,4 +173,102 @@ test("tenant: free text but non-empty, capped and never option-shaped", () => {
   for (const bad of ["", "--tenant", "-", "-x", "x".repeat(TENANT_MAX + 1), 7, null, undefined]) {
     assert.throws(() => assertTenant(bad), ValidationError);
   }
+});
+
+test("idempotency key: same shape rules as a tenant value", () => {
+  assert.equal(assertKey("sync-2026-12-05"), "sync-2026-12-05");
+  assert.throws(() => assertKey(""), ValidationError);
+  assert.throws(() => assertKey("--key"), /must not start with '-'/);
+  assert.throws(() => assertKey("x".repeat(201)), /exceeds 200 characters/);
+});
+
+test("skills: id pattern per entry, at most 20 entries", () => {
+  assert.deepEqual(assertSkills(["translation", "github-code-review"]), ["translation", "github-code-review"]);
+  for (const bad of [["--json"], ["a b"], [""], ["x".repeat(65)], ["ok", "-x"]]) {
+    assert.throws(() => assertSkills(bad), ValidationError);
+  }
+  // Cap: exactly SKILLS_MAX pass, one more is refused naming the cap.
+  const atCap = Array.from({ length: SKILLS_MAX }, (_, i) => `skill_${i}`);
+  assert.equal(assertSkills(atCap).length, SKILLS_MAX);
+  assert.throws(() => assertSkills([...atCap, "skill_extra"]), /holds at most 20/);
+  for (const bad of ["translation", { a: 1 }, 7, null]) {
+    assert.throws(() => assertSkills(bad), /must be an array/);
+  }
+});
+
+test("duration: seconds or 90s/30m/2h/1d, plain integer numbers accepted", () => {
+  for (const ok of ["300", "90s", "30m", "2h", "1d", "1.5h"]) {
+    assert.equal(assertDuration(ok), ok);
+  }
+  assert.equal(assertDuration(300), "300"); // JSON number -> string seconds
+  // Anything malformed, non-positive or option-shaped is refused before argv.
+  for (const bad of ["", "0", "0s", "-", "-300", "30x", "s", "h30", "3 0m", "1w", "1e3", "300.", ".5h", "30S", 0, -1, 1.5, null, undefined, {}]) {
+    assert.throws(() => assertDuration(bad), ValidationError);
+  }
+});
+
+test("priority, retries and goal turns are plain bounded integers", () => {
+  // Bounds are constants; the handlers apply them via assertInt.
+  assert.ok(PRIORITY_MIN < 0 && PRIORITY_MAX > 0);
+  assert.equal(assertInt(3, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), 3);
+  assert.throws(() => assertInt(PRIORITY_MAX + 1, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), ValidationError);
+  assert.throws(() => assertInt(1.5, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), ValidationError);
+  assert.equal(assertInt(0, 0, RETRIES_MAX, undefined, "max_wiederholungen"), 0);
+  assert.throws(() => assertInt(-1, 0, RETRIES_MAX, undefined, "max_wiederholungen"), ValidationError);
+  assert.equal(assertInt(1, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden"), 1);
+  assert.throws(() => assertInt(0, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden"), ValidationError);
+});
+
+test("model and provider names: no leading dash, no spaces, real ids pass", () => {
+  for (const ok of ["claude-sonnet-4.5", "gpt-5", "openrouter/qwen/qwen3-235b", "llama3.2:3b", "none", "provider-x"]) {
+    assert.equal(assertModelName(ok, "modell"), ok);
+  }
+  for (const bad of ["", "-x", "--model", "a b", "x".repeat(201), 7, null, undefined]) {
+    assert.throws(() => assertModelName(bad, "modell"), ValidationError);
+  }
+});
+
+test("completion contract: local-only, OWNER/REPO or exact GitHub PR URL", () => {
+  assert.equal(assertContract("local-only"), "local-only");
+  assert.equal(assertContract("acme/hermes-agent-kanban-mcp"), "acme/hermes-agent-kanban-mcp");
+  assert.equal(assertContract("https://github.com/acme/repo/pull/42"), "https://github.com/acme/repo/pull/42");
+  for (const bad of [
+    "Local-Only", "OWNER/REPO/extra", "acme", "acme/", "/repo",
+    "http://github.com/acme/repo/pull/42",           // not https
+    "https://github.com/acme/repo/pull/0",           // PR numbers start at 1
+    "https://github.com/acme/repo/pull/42/files",    // not the exact URL
+    "https://gitlab.com/acme/repo/pull/42",
+    "", "-x", null, 7
+  ]) {
+    assert.throws(() => assertContract(bad), ValidationError);
+  }
+});
+
+test("git ref: the check-ref-format rules an argv-safe branch must satisfy", () => {
+  for (const ok of ["main", "wt/t6-wire", "feature/2026-12_release", "v1.2.3-rc_1", "a/b/c"]) {
+    assert.equal(assertGitRef(ok), ok);
+  }
+  for (const bad of [
+    "", "-x", "--branch", "a b", "a~1", "a^2", "a:b", "a?b", "a*b", "a[b]", "a\\b",
+    "/abs/ref", "trailing/", "a..b", "a//b", "a@{1}", "@", "a/@/b", ".hidden", "a.", "a.lock", "a/.lock",
+    "x".repeat(256), "a\tb", "a\nb", 7, null, undefined
+  ]) {
+    assert.throws(() => assertGitRef(bad), ValidationError);
+  }
+});
+
+test("metadaten: plain non-empty JSON object, serialized-size capped", () => {
+  assert.equal(assertMetadata({ a: 1 }), '{"a":1}');
+  assert.equal(assertMetadata({ nested: { list: [1, "two", null] } }), '{"nested":{"list":[1,"two",null]}}');
+  // Not an object, an array, null, or empty: refused with a clear message.
+  for (const bad of [null, [], [1], "text", 7, true, {}, undefined]) {
+    assert.throws(() => assertMetadata(bad), ValidationError);
+  }
+  // JSON.stringify already rejects circular structures — must not escape as TypeError.
+  const circular = {};
+  circular.self = circular;
+  assert.throws(() => assertMetadata(circular), ValidationError);
+  // Cap applies to the serialized form, not the property count.
+  assert.equal(assertMetadata({ k: "v".repeat(19_992) }).length, METADATA_MAX); // {"k":"<19992>"}} = exactly 20000
+  assert.throws(() => assertMetadata({ k: "v".repeat(19_993) }), /exceeds 20000 characters when serialized/);
 });
