@@ -154,7 +154,7 @@ test("log tail bounds: default and maximum are usable integer ranges", () => {
 });
 
 test("tenant: free text but non-empty, capped and never option-shaped", () => {
-  assert.equal(assertTenant("moncarta"), "moncarta");
+  assert.equal(assertTenant("acme"), "acme");
   assert.equal(assertTenant("proj.sub-x"), "proj.sub-x"); // dots are fine inside
   assert.equal(assertTenant("x".repeat(TENANT_MAX)).length, TENANT_MAX);
   for (const bad of ["", "--tenant", "-", "-x", "x".repeat(TENANT_MAX + 1), 7, null, undefined]) {
