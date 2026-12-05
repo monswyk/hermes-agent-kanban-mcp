@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the eleven tools", async () => {
+test("handshake exposes exactly the twelve tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -50,6 +50,7 @@ test("handshake exposes exactly the eleven tools", async () => {
         "kanban_link",
         "kanban_list",
         "kanban_set_status",
+        "kanban_unblock",
         "profiles_list",
         "session_read",
         "sessions_list"
@@ -102,7 +103,8 @@ test("write tools always return exactly one non-empty text entry over MCP", asyn
     for (const call of [
       { name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hello" } },
       { name: "kanban_link", arguments: { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" } },
-      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } }
+      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } },
+      { name: "kanban_unblock", arguments: { profil: "alpha", id: "t_1" } }
     ]) {
       const res = await talking.callTool(call);
       assert.notEqual(res.isError, true, `${call.name} errored`);
@@ -122,7 +124,8 @@ test("write tools always return exactly one non-empty text entry over MCP", asyn
       { name: "kanban_link", arguments: { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" } },
       { name: "kanban_assign", arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "beta" } },
       { name: "kanban_edit", arguments: { profil: "alpha", id: "t_1", titel: "new" } },
-      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } }
+      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } },
+      { name: "kanban_unblock", arguments: { profil: "alpha", id: "t_1" } }
     ]) {
       const res = await silent.callTool(call);
       assert.notEqual(res.isError, true, `${call.name} errored`);

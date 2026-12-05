@@ -102,6 +102,24 @@ function opt(name, value) {
   return `--${name}=${value}`;
 }
 
+// Read a card back after a status change so the answer can state where it
+// actually landed (hermes' unblock, for example, goes to ready — or stays in
+// todo while an unfinished parent remains). A failed read-back never turns a
+// successful change into an error; it only adds a note naming the problem.
+async function withResultingStatus(cfg, profile, id, res, fallback) {
+  const base = String(res.stdout ?? "").trim() || fallback;
+  const shown = await kanbanCall(cfg, profile, ["show", "--json", "--", id]);
+  if (!shown.ok) {
+    return { ok: true, text: `${base}\nnote: the card was changed, but its new status could not be read back (${hermesError(shown).error})` };
+  }
+  const parsed = parseOrText(shown.stdout);
+  const status = parsed.data?.task?.status ?? parsed.data?.status;
+  if (status === undefined) {
+    return { ok: true, text: `${base}\nnote: the card was changed, but the read-back did not report a status.` };
+  }
+  return { ok: true, text: `${base}\nresulting status: ${status}` };
+}
+
 export function buildTools(cfg) {
   return {
     async kanban_list(args) {
@@ -268,6 +286,21 @@ export function buildTools(cfg) {
       }
       const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id, grund));
       return res.ok ? okText(res, `ok: ${id} -> ${args.status}`) : hermesError(res);
+    },
+
+    // Release a blocked or scheduled card. Hermes decides where it lands:
+    // ready when nothing else holds it, todo while an unfinished parent
+    // remains — so the resulting status is read back and stated in the answer.
+    async kanban_unblock(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      const sub = ["unblock"];
+      if (grund !== undefined) sub.push(opt("reason", grund));
+      sub.push("--", id);
+      const res = await kanbanCall(cfg, profile, sub);
+      if (!res.ok) return hermesError(res);
+      return withResultingStatus(cfg, profile, id, res, `ok: unblocked ${id}`);
     },
 
     async sessions_list(args) {

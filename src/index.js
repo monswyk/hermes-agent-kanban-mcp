@@ -94,6 +94,12 @@ const TOOL_DEFS = [
     shape: { profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES), grund: grundSchema }
   },
   {
+    name: "kanban_unblock",
+    description:
+      "Release a blocked or scheduled card. Hermes moves it to ready, or keeps it in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional grund is recorded by hermes as a reason comment before unblocking.",
+    shape: { profil: profileSchema, id: idSchema, grund: grundSchema }
+  },
+  {
     name: "sessions_list",
     description:
       "List recent sessions of a profile from its read-only session store (id, source, start, last activity, first task line).",

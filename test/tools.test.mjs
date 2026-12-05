@@ -378,6 +378,60 @@ test("kanban_set_status grund rides as the reason for schedule/promote/block onl
   await assert.rejects(() => echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "ready", grund: "z".repeat(10001) }), ValidationError);
 });
 
+test("kanban_unblock maps to unblock [--reason=] -- <id>", async () => {
+  const echo = buildTools(cfg("echo"));
+  // The tool makes a second call (the read-back show); the first line of the
+  // answer is the unblock call's own echoed output.
+  const plain = await echo.kanban_unblock({ profil: "alpha", id: "t_1" });
+  assert.equal(plain.ok, true);
+  assert.deepEqual(JSON.parse(plain.text.split("\n")[0]).argv, ["-p", "alpha", "kanban", "unblock", "--", "t_1"]);
+
+  const withReason = await echo.kanban_unblock({ profil: "alpha", id: "t_1", grund: "- keys arrived" });
+  assert.deepEqual(JSON.parse(withReason.text.split("\n")[0]).argv, [
+    "-p", "alpha", "kanban", "unblock", "--reason=- keys arrived", "--", "t_1"
+  ]);
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_unblock({ profil: "alpha", id: "bad id" }), ValidationError);
+  await assert.rejects(() => failing.kanban_unblock({ profil: "alpha", id: "--json" }), ValidationError);
+  await assert.rejects(() => failing.kanban_unblock({ profil: "alpha", id: "t_1", grund: "" }), ValidationError);
+  await assert.rejects(() => failing.kanban_unblock({ profil: "alpha", id: "t_1", grund: "z".repeat(10001) }), ValidationError);
+
+  // A hermes-side failure is surfaced, and no read-back note is appended.
+  const failed = await failing.kanban_unblock({ profil: "alpha", id: "t_1" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /boom: simulated failure/);
+});
+
+test("kanban_unblock states the resulting status read back from the card", async () => {
+  const real = buildTools(cfg("kanban"));
+  // Stub t_1 shows ready; stub t_parented models a still-open parent.
+  const released = await real.kanban_unblock({ profil: "alpha", id: "t_1" });
+  assert.equal(released.ok, true);
+  assert.match(released.text, /^stub ok /); // hermes' own line passes through first
+  assert.match(released.text, /\nresulting status: ready$/);
+
+  const parented = await real.kanban_unblock({ profil: "alpha", id: "t_parented" });
+  assert.equal(parented.ok, true);
+  assert.match(parented.text, /\nresulting status: todo$/);
+});
+
+test("kanban_unblock read-back failure still returns ok with a note", async () => {
+  const real = buildTools(cfg("kanban")); // stub refuses to show t_noshow
+  const res = await real.kanban_unblock({ profil: "alpha", id: "t_noshow" });
+  assert.equal(res.ok, true);
+  assert.match(res.text, /^stub ok /);
+  assert.match(res.text, /could not be read back/);
+  assert.match(res.text, /stub refuses to show t_noshow/); // hermes error text verbatim
+
+  // Silent success with a silent read-back: fallback line plus honest note.
+  const silent = buildTools(cfg("empty"));
+  const quiet = await silent.kanban_unblock({ profil: "alpha", id: "t_1" });
+  assert.equal(quiet.ok, true);
+  assert.match(quiet.text, /^ok: unblocked t_1$/m);
+  assert.match(quiet.text, /did not report a status/);
+});
+
 test("ids starting with '-' are rejected by validation, never reaching hermes", async () => {
   // The "fail" stub exits non-zero: if any call were made the tool would
   // resolve to { ok: false } instead of rejecting with a ValidationError.
