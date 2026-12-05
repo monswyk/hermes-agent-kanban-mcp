@@ -1,7 +1,7 @@
 // The only place Hermes is invoked: child_process.execFile, never a shell.
 
 import { execFile } from "node:child_process";
-import { HERMES_OUT_MAX } from "./validate.js";
+import { HERMES_OUT_MAX, assertId } from "./validate.js";
 
 export function truncate(text, max) {
   if (typeof text !== "string") return "";
@@ -108,8 +108,14 @@ export function runHermes(cfg, profile, args, opts = {}) {
 
 // Shared helper: run a kanban subcommand and shape the result for tools.
 // opts.timeoutMs overrides cfg.timeoutMs for this one call (specify/decompose).
+// opts.board is the global board slug. `--board=<slug>` is an option of the
+// `kanban` command itself (per `hermes kanban --help` it sits before the
+// subcommand list in the usage line), so it is inserted directly after
+// "kanban" — never after the subcommand. Without opts.board the argv is
+// byte-for-byte what it was before: ["kanban", ...subArgs].
 export async function kanbanCall(cfg, profile, subArgs, opts = {}) {
-  const res = await runHermes(cfg, profile, ["kanban", ...subArgs], opts);
-  if (!res.ok) return res;
-  return res;
+  const args = ["kanban"];
+  if (opts.board !== undefined) args.push(`--board=${assertId(opts.board, "board")}`);
+  args.push(...subArgs);
+  return runHermes(cfg, profile, args, opts);
 }

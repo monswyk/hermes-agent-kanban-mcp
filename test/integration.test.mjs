@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the twenty-seven tools", async () => {
+test("handshake exposes exactly the twenty-eight tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -61,6 +61,7 @@ test("handshake exposes exactly the twenty-seven tools", async () => {
         "kanban_reopen_review",
         "kanban_request_changes",
         "kanban_runs",
+        "kanban_set_model",
         "kanban_set_status",
         "kanban_specify",
         "kanban_stats",
@@ -277,6 +278,77 @@ test("scheduled parking and triage release work over MCP", async () => {
       assert.notEqual(res.isError, true);
       assert.match(res.content[0].text, /^stub ok /);
     }
+  } finally {
+    await client.close();
+  }
+});
+
+// --- hkm 5/5: global board parameter and kanban_set_model over the wire ---
+
+test("the board parameter reaches the CLI before the subcommand", async () => {
+  const root = makeHermesRoot();
+  addProfile(root, "alpha");
+  const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "echo") });
+  try {
+    const res = await client.callTool({
+      name: "kanban_comment",
+      arguments: { profil: "alpha", id: "t_1", text: "hallo", board: "proj-x" }
+    });
+    assert.notEqual(res.isError, true);
+    const argv = JSON.parse(res.content[0].text).argv;
+    assert.deepEqual(argv,
+      ["-p", "alpha", "kanban", "--board=proj-x", "comment", "--", "t_1", "hallo"]);
+
+    // Without board the argv stays exactly as it was.
+    const plain = await client.callTool({
+      name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hallo" }
+    });
+    assert.deepEqual(JSON.parse(plain.content[0].text).argv,
+      ["-p", "alpha", "kanban", "comment", "--", "t_1", "hallo"]);
+
+    // A malformed slug is blocked by the schema before anything spawns.
+    const bad = await client.callTool({
+      name: "kanban_stats", arguments: { profil: "alpha", board: "../evil" }
+    });
+    assert.equal(bad.isError, true);
+
+    // The store tools have no board dimension at all (sessions live per
+    // profile, boards per Hermes root): their published schema carries no
+    // board key, and zod strips the unknown key so a stray one is ignored.
+    const { tools } = await client.listTools();
+    for (const name of ["profiles_list", "sessions_list", "session_read"]) {
+      const def = tools.find((t) => t.name === name);
+      const props = def.inputSchema?.properties ?? {};
+      assert.equal(props.board, undefined, name);
+    }
+    const withBoard = await client.callTool({ name: "sessions_list", arguments: { profil: "alpha", board: "x" } });
+    const withoutBoard = await client.callTool({ name: "sessions_list", arguments: { profil: "alpha" } });
+    assert.deepEqual(withBoard, withoutBoard); // the stray key changes nothing
+  } finally {
+    await client.close();
+  }
+});
+
+test("kanban_set_model over the wire: set, clear, and provider-only refusal", async () => {
+  const root = makeHermesRoot();
+  addProfile(root, "alpha");
+  const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
+  try {
+    const set = await client.callTool({
+      name: "kanban_set_model", arguments: { profil: "alpha", id: "t_1", modell: "gpt-5", anbieter: "openrouter" }
+    });
+    assert.notEqual(set.isError, true);
+    assert.match(set.content[0].text, /^stub ok .*set-model/);
+
+    const cleared = await client.callTool({ name: "kanban_set_model", arguments: { profil: "alpha", id: "t_1" } });
+    assert.notEqual(cleared.isError, true);
+
+    // hermes refuses a provider without a model — the server rejects it first.
+    const providerOnly = await client.callTool({
+      name: "kanban_set_model", arguments: { profil: "alpha", id: "t_1", anbieter: "openrouter" }
+    });
+    assert.equal(providerOnly.isError, true);
+    assert.match(providerOnly.content[0].text, /anbieter requires modell/);
   } finally {
     await client.close();
   }

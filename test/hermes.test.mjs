@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { runHermes, truncate } from "../src/hermes.js";
+import { runHermes, truncate, kanbanCall } from "../src/hermes.js";
 import { stageStubs, stubBin, touchCanary } from "./helpers.mjs";
 
 const dir = stageStubs();
@@ -122,4 +122,21 @@ test("missing hermes binary yields a spawn error", async () => {
   const res = await runHermes({ hermesBin: "/nonexistent/hermes-xyz", timeoutMs: 5000 }, "alpha", ["kanban", "list"]);
   assert.equal(res.ok, false);
   assert.equal(res.kind, "spawn");
+});
+
+test("kanbanCall inserts --board before the subcommand, omitted means unchanged argv", async () => {
+  // Position is CLI-mandated: --board is an option of `kanban` itself, not of
+  // the subcommand (hermes kanban --help). Without the option the argv must be
+  // exactly what it was before the board parameter existed.
+  const plain = await kanbanCall(cfgEcho, "alpha", ["list", "--json"]);
+  assert.deepEqual(JSON.parse(plain.stdout).argv, ["-p", "alpha", "kanban", "list", "--json"]);
+
+  const scoped = await kanbanCall(cfgEcho, "alpha", ["list", "--json"], { board: "proj-x" });
+  assert.deepEqual(JSON.parse(scoped.stdout).argv,
+    ["-p", "alpha", "kanban", "--board=proj-x", "list", "--json"]);
+
+  // Exec-level opts keep working next to board; a rejected slug never spawns.
+  const both = await kanbanCall(cfgEcho, "alpha", ["stats", "--json"], { board: "b1", timeoutMs: 4000 });
+  assert.equal(both.ok, true);
+  assert.match(JSON.parse(both.stdout).argv.join(" "), /kanban --board=b1 stats/);
 });

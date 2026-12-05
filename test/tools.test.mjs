@@ -973,3 +973,188 @@ test("kanban_boards maps to boards list --json and never to the write forms", as
   assert.equal(res.ok, false);
   assert.match(res.error, /boom: simulated failure/);
 });
+
+// ---------------------------------------------------------------------------
+// hkm 5/5: global board parameter, remaining create/edit options, set-model
+
+function argvOfToolResult(res, tool) {
+  // echo mode: either data.argv, or — when the handler folded the result into
+  // a text (two-step/read-back paths) — the echoed JSON at the start of the
+  // text, before any '\nnote:' suffix that withResultingStatus appends.
+  if (res.data && Array.isArray(res.data.argv)) return res.data.argv;
+  const text = String(res.text ?? "");
+  const base = text.split("\nnote:")[0].trim();
+  try {
+    const parsed = JSON.parse(base);
+    if (Array.isArray(parsed.argv)) return parsed.argv;
+  } catch { /* fall through to the assertion below */ }
+  throw new Error(`${tool}: no argv visible in ${JSON.stringify(text.slice(0, 160))}`);
+}
+
+test("the global board option rides before the subcommand on every kanban tool", async () => {
+  const tools = buildTools(cfg("echo"));
+  const calls = [
+    ["kanban_list", { profil: "alpha" }],
+    ["kanban_get", { profil: "alpha", id: "t_1" }],
+    ["kanban_create", { profil: "alpha", titel: "T" }],
+    ["kanban_link", { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" }],
+    ["kanban_unlink", { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" }],
+    ["kanban_comment", { profil: "alpha", id: "t_1", text: "hi" }],
+    ["kanban_assign", { profil: "alpha", id: "t_1", zugewiesen_an: "w" }],
+    ["kanban_edit", { profil: "alpha", id: "t_1", titel: "T2" }],
+    ["kanban_set_status", { profil: "alpha", id: "t_1", status: "ready" }],
+    ["kanban_set_model", { profil: "alpha", id: "t_1", modell: "m-x" }],
+    ["kanban_unblock", { profil: "alpha", id: "t_1" }],
+    ["kanban_specify", { profil: "alpha", id: "t_1" }],
+    ["kanban_decompose", { profil: "alpha", id: "t_1" }],
+    ["kanban_request_changes", { profil: "alpha", id: "t_1", grund: "g" }],
+    ["kanban_reopen_review", { profil: "alpha", id: "t_1" }],
+    ["kanban_reclaim", { profil: "alpha", id: "t_1" }],
+    ["kanban_reassign", { profil: "alpha", id: "t_1", zugewiesen_an: "w" }],
+    ["kanban_archive", { profil: "alpha", id: "t_1" }],
+    ["kanban_stats", { profil: "alpha" }],
+    ["kanban_runs", { profil: "alpha", id: "t_1" }],
+    ["kanban_context", { profil: "alpha", id: "t_1" }],
+    ["kanban_log", { profil: "alpha", id: "t_1" }],
+    ["kanban_diagnostics", { profil: "alpha" }],
+    ["kanban_assignees", { profil: "alpha" }],
+    ["kanban_boards", { profil: "alpha" }]
+  ];
+  const seen = new Set();
+  for (const [tool, args] of calls) {
+    seen.add(tool);
+    const bare = argvOfToolResult(await tools[tool](args), tool);
+    const built = argvOfToolResult(await tools[tool]({ ...args, board: "proj-x" }), tool);
+    // Unset board leaves the argv exactly as before: subcommand right after
+    // "kanban", and no board token anywhere. (The whole pre-existing suite
+    // re-asserts the same shapes tool by tool.)
+    assert.ok(!bare.some((t) => t.startsWith("--board=")), `${tool}: bare argv carries a board token`);
+    assert.ok(!bare[3].startsWith("-"), `${tool}: subcommand directly after "kanban"`);
+    // Set board inserts exactly one token, directly after "kanban" — the
+    // global-option position the CLI requires. For the read-back paths this
+    // asserts the first call; kanbanCall itself is covered in hermes.test.mjs.
+    assert.deepEqual(built, [...bare.slice(0, 3), "--board=proj-x", ...bare.slice(3)], tool);
+    assert.ok(!built[4].startsWith("-"), `${tool}: subcommand follows the global option`);
+  }
+  assert.equal(seen.size, 25, "every kanban_* handler is covered");
+});
+
+test("the scheduled two-step keeps the board on the schedule call too", async () => {
+  const kanban = buildTools(cfg("kanban"));
+  const res = await kanban.kanban_create({
+    profil: "alpha", titel: "later", startstatus: "scheduled", board: "proj-x"
+  });
+  assert.equal(res.ok, true);
+  assert.match(res.text, /"kanban","--board=proj-x","schedule"/);
+  assert.match(res.text, /resulting status: ready/);
+});
+
+test("kanban_create dispatch options map to the exact hermes flags", async () => {
+  const echo = buildTools(cfg("echo"));
+  const res = await echo.kanban_create({
+    profil: "alpha", titel: "Full card", beschreibung: "body text",
+    prioritaet: 7, skills: ["translation", "github"], max_laufzeit: "2h",
+    max_wiederholungen: 0, modell: "openrouter/qwen/qwen3-235b", anbieter: "openrouter",
+    abschlussvertrag: "acme/repo", ziel: true, ziel_max_runden: 5,
+    projekt: "proj-1", branch: "wt/t6-wire", mandant: "acme", idempotenz_schluessel: "sync-1"
+  });
+  assert.deepEqual(res.data.argv, [
+    "-p", "alpha", "kanban", "create",
+    "--body=body text",
+    "--priority=7", "--tenant=acme", "--project=proj-1", "--branch=wt/t6-wire",
+    "--idempotency-key=sync-1", "--max-runtime=2h", "--max-retries=0",
+    "--skill=translation", "--skill=github",
+    "--model=openrouter/qwen/qwen3-235b", "--provider=openrouter",
+    "--completion-contract=acme/repo",
+    "--goal", "--goal-max-turns=5",
+    "--json", "--", "Full card"
+  ]);
+
+  // A plain number is seconds; the unit spellings pass through verbatim.
+  const secs = await echo.kanban_create({ profil: "alpha", titel: "T", max_laufzeit: 300 });
+  assert.ok(secs.data.argv.includes("--max-runtime=300"), JSON.stringify(secs.data.argv));
+  // ziel=false means "no goal loop": the flag is absent, not negated.
+  const noGoal = await echo.kanban_create({ profil: "alpha", titel: "T", ziel: false });
+  assert.ok(!noGoal.data.argv.includes("--goal"), JSON.stringify(noGoal.data.argv));
+  // An unset option must not leave even an empty token behind.
+  const bare = await echo.kanban_create({ profil: "alpha", titel: "T" });
+  assert.deepEqual(bare.data.argv, ["-p", "alpha", "kanban", "create", "--json", "--", "T"]);
+});
+
+test("kanban_create refuses inconsistent dispatch combinations", async () => {
+  const tools = buildTools(cfg("fail")); // any real spawn would surface loudly
+  const base = { profil: "alpha", titel: "T" };
+  await assert.rejects(() => tools.kanban_create({ ...base, anbieter: "openrouter" }),
+    /anbieter requires modell/);
+  await assert.rejects(() => tools.kanban_create({ ...base, ziel_max_runden: 5 }),
+    /ziel_max_runden is only used with ziel=true/);
+  await assert.rejects(() => tools.kanban_create({ ...base, ziel: false, ziel_max_runden: 5 }),
+    /ziel_max_runden is only used with ziel=true/);
+  await assert.rejects(() => tools.kanban_create({ ...base, max_laufzeit: "1w" }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, max_laufzeit: -5 }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, abschlussvertrag: "https://gitlab.com/a/b/pull/1" }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, branch: "release..2" }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, skills: ["ok", "-x"] }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, prioritaet: 1.5 }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, modell: "-x" }), ValidationError);
+});
+
+test("kanban_edit maps priority, result, summary and metadata to the exact flags", async () => {
+  const echo = buildTools(cfg("echo"));
+  const res = await echo.kanban_edit({
+    profil: "alpha", id: "t_1", prioritaet: -2, ergebnis: "shipped",
+    zusammenfassung: "done: shipped", metadaten: { pr: 42, files: ["a"] }
+  });
+  assert.deepEqual(argvOfToolResult(res, "kanban_edit"), [
+    "-p", "alpha", "kanban", "edit",
+    "--priority=-2", "--result=shipped", "--summary=done: shipped",
+    '--metadata={"pr":42,"files":["a"]}',
+    "--", "t_1"
+  ]);
+  // One of the six fields is enough now — metadaten alone satisfies the rule.
+  const onlyMeta = await echo.kanban_edit({ profil: "alpha", id: "t_1", metadaten: { a: 1 } });
+  assert.ok(argvOfToolResult(onlyMeta, "kanban_edit").includes('--metadata={"a":1}'));
+  // Old behaviour untouched: title-only edit argv is unchanged.
+  const titleOnly = await echo.kanban_edit({ profil: "alpha", id: "t_1", titel: "New" });
+  assert.deepEqual(argvOfToolResult(titleOnly, "kanban_edit"),
+    ["-p", "alpha", "kanban", "edit", "--title=New", "--", "t_1"]);
+});
+
+test("kanban_edit still demands a field and validates metadaten before spawning", async () => {
+  const tools = buildTools(cfg("fail"));
+  await assert.rejects(() => tools.kanban_edit({ profil: "alpha", id: "t_1" }),
+    /at least one of titel\/beschreibung\/prioritaet\/ergebnis\/zusammenfassung\/metadaten/);
+  await assert.rejects(() => tools.kanban_edit({ profil: "alpha", id: "t_1", metadaten: [] }), ValidationError);
+  await assert.rejects(() => tools.kanban_edit({ profil: "alpha", id: "t_1", metadaten: {} }), ValidationError);
+  await assert.rejects(() => tools.kanban_edit({ profil: "alpha", id: "t_1", metadaten: "not json" }), ValidationError);
+  await assert.rejects(() => tools.kanban_edit({ profil: "alpha", id: "t_1", prioritaet: "7" }), ValidationError);
+});
+
+test("kanban_set_model sets, provider-qualifies, clears; anbieter needs modell", async () => {
+  const echo = buildTools(cfg("echo"));
+  const set = await echo.kanban_set_model({ profil: "alpha", id: "t_1", modell: "claude-sonnet-4.5" });
+  assert.deepEqual(argvOfToolResult(set, "kanban_set_model"), ["-p", "alpha", "kanban", "set-model", "--", "t_1", "claude-sonnet-4.5"]);
+
+  const provider = await echo.kanban_set_model({ profil: "alpha", id: "t_1", modell: "qwen3", anbieter: "lmstudio" });
+  assert.deepEqual(argvOfToolResult(provider, "kanban_set_model"),
+    ["-p", "alpha", "kanban", "set-model", "--provider=lmstudio", "--", "t_1", "qwen3"]);
+
+  // Omitting modell is the hermes way to CLEAR the override (no model token).
+  const cleared = await echo.kanban_set_model({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(argvOfToolResult(cleared, "kanban_set_model"), ["-p", "alpha", "kanban", "set-model", "--", "t_1"]);
+  const clearWord = await echo.kanban_set_model({ profil: "alpha", id: "t_1", modell: "none" });
+  assert.deepEqual(argvOfToolResult(clearWord, "kanban_set_model"), ["-p", "alpha", "kanban", "set-model", "--", "t_1", "none"]);
+
+  const tools = buildTools(cfg("fail"));
+  await assert.rejects(() => tools.kanban_set_model({ profil: "alpha", id: "t_1", anbieter: "openrouter" }),
+    /anbieter requires modell/);
+  await assert.rejects(() => tools.kanban_set_model({ profil: "alpha", id: "t_1", modell: "-x" }), ValidationError);
+
+  // hermes' answer is surfaced as text; empty stdout falls back to a message.
+  const kanban = buildTools(cfg("kanban")); // generic branch echoes the argv
+  const res = await kanban.kanban_set_model({ profil: "alpha", id: "t_1", modell: "gpt-5" });
+  assert.match(res.text, /^stub ok .*set-model/);
+  const empty = buildTools(cfg("empty"));
+  const fb = await empty.kanban_set_model({ profil: "alpha", id: "t_1", modell: "gpt-5" });
+  assert.match(fb.text, /^ok: set the model override on t_1/);
+});
