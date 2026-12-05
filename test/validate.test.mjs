@@ -10,6 +10,8 @@ import {
   assertText,
   assertRequiredText,
   assertInt,
+  assertBulkIds,
+  BULK_IDS_MAX,
   SET_STATUSES,
   START_STATUSES,
   WORKSPACE_KINDS,
@@ -91,5 +93,33 @@ test("integer bounds", () => {
   assert.equal(assertInt(7, 1, 100, 5, "n"), 7);
   for (const bad of [0, -1, 101, 1.5, "7"]) {
     assert.throws(() => assertInt(bad, 1, 100, 5, "n"), ValidationError);
+  }
+});
+
+test("bulk ids: pattern per entry, cap at 50, no duplicates", () => {
+  assert.deepEqual(assertBulkIds(["t_2", "t_3"]), ["t_2", "t_3"]);
+  assert.deepEqual(assertBulkIds([]), []); // empty list behaves like no bulk call
+
+  // Every entry passes the id pattern; leading-dash entries never reach argv.
+  for (const bad of [["--json"], ["t_1", "-x"], ["t 1"], [""], ["x".repeat(65)]]) {
+    assert.throws(() => assertBulkIds(bad), ValidationError);
+  }
+
+  // Cap: exactly BULK_IDS_MAX entries pass, one more is refused.
+  const atCap = Array.from({ length: BULK_IDS_MAX }, (_, i) => `t_${i}`);
+  assert.equal(assertBulkIds(atCap).length, BULK_IDS_MAX);
+  assert.throws(() => assertBulkIds([...atCap, "t_extra"]), /holds at most 50/);
+
+  // Duplicates inside the list are refused.
+  assert.throws(() => assertBulkIds(["t_2", "t_2"]), /duplicate ids/);
+});
+
+test("bulk ids: primary-id repeat is refused with the id named", () => {
+  assert.deepEqual(assertBulkIds(["t_2", "t_3"], "weitere_ids", "t_1"), ["t_2", "t_3"]);
+  assert.throws(() => assertBulkIds(["t_2", "t_1"], "weitere_ids", "t_1"), /must not repeat the primary id 't_1'/);
+
+  // Non-array values are refused, not iterated over.
+  for (const bad of ["t_2", { a: 1 }, 7, null]) {
+    assert.throws(() => assertBulkIds(bad), /must be an array/);
   }
 });

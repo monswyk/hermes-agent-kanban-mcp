@@ -115,3 +115,26 @@ export function assertInt(value, min, max, fallback, label) {
   if (value < min || value > max) fail(`${label} must be between ${min} and ${max}`);
   return value;
 }
+
+// Cap for the additional task ids of hermes' native bulk forms (--ids option or
+// repeated positionals, verified per subcommand via --help).
+export const BULK_IDS_MAX = 50;
+
+// Additional task ids for a bulk-capable subcommand: every entry must pass the
+// id pattern (so none can reach argv as an option), the list is capped at
+// BULK_IDS_MAX entries and free of duplicates — including a repeat of
+// primaryId, which would make hermes process the same card twice in one call.
+export function assertBulkIds(value, label = "weitere_ids", primaryId = undefined) {
+  if (!Array.isArray(value)) fail(`${label} must be an array of task ids`);
+  if (value.length > BULK_IDS_MAX) fail(`${label} holds at most ${BULK_IDS_MAX} ids`);
+  const seen = new Set();
+  for (const entry of value) {
+    assertId(entry, label);
+    if (primaryId !== undefined && entry === primaryId) {
+      fail(`${label} must not repeat the primary id '${primaryId}'`);
+    }
+    if (seen.has(entry)) fail(`${label} must not contain duplicate ids`);
+    seen.add(entry);
+  }
+  return value;
+}
