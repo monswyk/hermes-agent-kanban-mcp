@@ -2,9 +2,30 @@
 
 ## Current state
 
-v0.1.0 plus parked cards, workspaces, the closed status gap, the completed card lifecycle and read-only board views: MCP server (stdio) for Hermes kanban and session reading; 27 tools, 104 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.2.0 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. 28 tools, 126 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.2.0 — Documentation completion, docs-consistency test, version 0.2.0
+
+- What: README rewritten where the series touched it — global board paragraph, kanban_set_model section, the 17 new parameter rows, the fixed-command-surface principle in the security model, HERMES_HOME as a documented input, corrected limitations and Development numbers; test/docs-consistency.test.mjs compares TOOL_DEFS (now exported; index.js only starts when run as a script) against the README sections, parameter by parameter, including the spelled-out tool count; CHANGELOG carries the whole series; version 0.1.0 → 0.2.0 in package.json, package-lock.json root entries and src/index.js.
+- Why: the README is the public contract, and card 5/5 demanded a verified table — a checked-in test keeps it true instead of a one-off script.
+- Key files: README.md, CHANGELOG.md, src/index.js, test/docs-consistency.test.mjs.
+- Tests: 126 (previously 122).
+
+### v0.2.0 — Remaining create/edit options, kanban_set_model, global board parameter
+
+- What: kanban_create validates and maps prioritaet, skills (≤20), max_laufzeit (seconds or 90s/30m/2h/1d via assertDuration), max_wiederholungen, modell/anbieter (provider needs model), abschlussvertrag (assertContract), ziel + ziel_max_runden, projekt, branch (git check-ref-format rules), mandant, idempotenz_schluessel; kanban_edit adds prioritaet, ergebnis, zusammenfassung, metadaten (assertMetadata, 20000 serialized chars) and widens the at-least-one-field rule to all six; new tool kanban_set_model wraps set-model with clear-by-omission and local provider-needs-model refusal; kanbanCall gained opts.board inserting `--board=<slug>` directly after "kanban" and all 25 kanban handlers thread args.board through boardOpts() — unset leaves the argv byte-identical.
+- Why: the flags existed verified in hermes --help but were unreachable; boards needed per-call scoping without touching the persisted current board; the store tools stay boardless because sessions live per profile.
+- Key files: src/validate.js, src/hermes.js, src/tools.js, src/index.js, test/{hermes,tools,integration}.test.mjs.
+- Tests: 122 (previously 112).
+
+### v0.2.0-prep — Validation rules for dispatch options, contracts, git refs and metadata
+
+- What: validate.js gained assertOptionWord/assertKey, PRIORITY bounds, SKILLS_MAX + assertSkills, DURATION_RE + assertDuration (JSON integer = seconds, parsed value must be > 0), RETRIES_MAX, GOAL_TURNS_MAX, MODEL_RE + assertModelName, assertContract (local-only, OWNER/REPO, exact GitHub PR URL), assertGitRef (check-ref-format rules) and METADATA_MAX + assertMetadata (plain non-empty object, serialized cap, circular input surfaces as ValidationError).
+- Why: card 5/5's options need pattern-level hardening before any argv builder sees them; all rules live in validate.js per project convention.
+- Key files: src/validate.js, test/validate.test.mjs.
+- Tests: 112 (previously 104).
 
 ### v0.1.0 — raised read budget for kompakt list parsing
 

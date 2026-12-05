@@ -12,6 +12,31 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ### Added
 
+- The remaining card options went public and one argument became global.
+  `kanban_create` gained `prioritaet` (`--priority`), `skills` (repeated
+  `--skill`, at most 20), `max_laufzeit` (`--max-runtime`, plain seconds or
+  `90s`/`30m`/`2h`/`1d`), `max_wiederholungen` (`--max-retries`), `modell` and
+  `anbieter` (`--model`/`--provider`, the provider only together with a
+  model), `abschlussvertrag` (`--completion-contract`: `local-only`,
+  `OWNER/REPO` or an exact GitHub PR URL), `ziel` with optional
+  `ziel_max_runden` (`--goal`, `--goal-max-turns`), `projekt`, `branch`
+  (validated like `git check-ref-format`), `mandant` and
+  `idempotenz_schluessel`. `kanban_edit` gained `prioritaet`, `ergebnis`,
+  `zusammenfassung` and `metadaten` (a plain JSON object capped at 20000
+  serialized characters); its at-least-one-field rule now spans all six
+  fields, and result, summary and metadata also backfill an already
+  completed card. Combinations hermes itself refuses are rejected locally.
+- New tool `kanban_set_model`: sets a card's model override (optionally with
+  `anbieter`) or clears it by omitting `modell` (`hermes kanban set-model`);
+  the override applies on the next dispatch, and hermes refuses archived cards.
+- Every kanban tool takes the optional global `board` slug, passed as the
+  `--board=<slug>` global option before the subcommand; unset, the argv is
+  byte-for-byte what it was before. The three store tools carry no `board`
+  (sessions live per profile, boards per shared Hermes root), and an unknown
+  slug fails — boards are never created implicitly.
+- New consistency test `test/docs-consistency.test.mjs`: registered tools,
+  README sections, per-parameter documentation and the stated tool count must
+  agree, checked on every run.
 - Seven read-only board views: `kanban_stats` (`stats --json`: per-status and
   per-assignee counts plus oldest-ready age), `kanban_runs` (`runs --json -- <id>`:
   one entry per attempt), `kanban_context` (`context -- <id>`: exactly what a

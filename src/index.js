@@ -3,6 +3,8 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 import { loadConfig } from "./config.js";
@@ -46,7 +48,7 @@ const boardSchema = z
   .optional()
   .describe("target board slug (hermes kanban --board); omit for the current board");
 
-const TOOL_DEFS = [
+export const TOOL_DEFS = [
   {
     name: "kanban_list",
     description:
@@ -355,7 +357,11 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error(`hermes-agent-kanban-mcp: fatal: ${err?.stack ?? err}`);
-  process.exit(1);
-});
+// Only start serving when run as the entry script: importing this module
+// (the docs-consistency test does) must not grab stdio.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(`hermes-agent-kanban-mcp: fatal: ${err?.stack ?? err}`);
+    process.exit(1);
+  });
+}
