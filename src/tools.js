@@ -356,6 +356,69 @@ export function buildTools(cfg) {
       return llmTriageCall(cfg, "decompose", args);
     },
 
+    // Reviewer verdict: hermes returns the active review run to its implementer.
+    // --help shows `request-changes <task_id> reason [reason ...]` — the reason
+    // is a required positional, so grund is mandatory here too and travels as
+    // one token after "--". A card without an active review run gets hermes'
+    // refusal line (printed with exit 0), passed through unchanged.
+    async kanban_request_changes(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const grund = assertRequiredText(args.grund, TEXT_MAX, "grund");
+      const res = await kanbanCall(cfg, profile, ["request-changes", "--", id, grund]);
+      return res.ok ? okText(res, `ok: requested changes on ${id}`) : hermesError(res);
+    },
+
+    // Send a card sitting in review back for changes without a verdict. Hermes
+    // moves it to ready — or keeps it in todo while an unfinished parent
+    // remains — so the resulting status is read back and stated, exactly as in
+    // kanban_unblock. The optional grund is recorded by hermes as a comment
+    // before reopening (--reason=<grund>, taken from --help).
+    async kanban_reopen_review(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      const sub = ["reopen-review"];
+      if (grund !== undefined) sub.push(opt("reason", grund));
+      sub.push("--", id);
+      const res = await kanbanCall(cfg, profile, sub);
+      if (!res.ok) return hermesError(res);
+      return withResultingStatus(cfg, profile, id, res, `ok: reopened review for ${id}`);
+    },
+
+    // Release an active worker claim on a running task. This interrupts the
+    // dispatched worker: its claim is released and the card returns to ready
+    // (verified against hermes). The optional grund is recorded on the
+    // reclaimed event; reclaiming a non-running card yields hermes' own note.
+    async kanban_reclaim(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      const sub = ["reclaim"];
+      if (grund !== undefined) sub.push(opt("reason", grund));
+      sub.push("--", id);
+      const res = await kanbanCall(cfg, profile, sub);
+      return res.ok ? okText(res, `ok: reclaimed claim on ${id}`) : hermesError(res);
+    },
+
+    // Move a card to another profile ('none' unassigns — hermes convention).
+    // While the card runs under a live claim hermes requires --reclaim; that is
+    // what vorher_reclaim=true adds, and it interrupts the running worker.
+    // Without it hermes itself refuses the reassignment (error passed through).
+    async kanban_reassign(args) {
+      const profile = checkProfile(cfg, args.profil);
+      const id = assertId(args.id, "id");
+      const assignee = assertId(args.zugewiesen_an, "zugewiesen_an");
+      if (args.vorher_reclaim !== undefined && typeof args.vorher_reclaim !== "boolean") {
+        throw new ValidationError("vorher_reclaim must be a boolean");
+      }
+      const sub = ["reassign"];
+      if (args.vorher_reclaim === true) sub.push("--reclaim");
+      sub.push("--", id, assignee);
+      const res = await kanbanCall(cfg, profile, sub);
+      return res.ok ? okText(res, `ok: ${id} reassigned to ${assignee}`) : hermesError(res);
+    },
+
     async sessions_list(args) {
       const profile = checkProfile(cfg, args.profil);
       try {

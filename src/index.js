@@ -113,6 +113,40 @@ const TOOL_DEFS = [
     shape: { profil: profileSchema, id: idSchema }
   },
   {
+    name: "kanban_request_changes",
+    description:
+      "Reviewer verdict on a card sitting in review: hermes returns the active review run to its implementer and records grund as the required changes (hermes kanban request-changes). grund is mandatory. If the card has no active review run, hermes' refusal line is returned unchanged.",
+    shape: {
+      profil: profileSchema,
+      id: idSchema,
+      grund: z.string().min(1).max(10000).describe("the concrete changes required before re-review; hermes records it")
+    }
+  },
+  {
+    name: "kanban_reopen_review",
+    description:
+      "Send a card sitting in 'review' back for changes without a verdict (hermes kanban reopen-review): it goes to ready, or stays in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional grund is recorded by hermes as a comment before reopening.",
+    shape: { profil: profileSchema, id: idSchema, grund: grundSchema }
+  },
+  {
+    name: "kanban_reclaim",
+    description:
+      "Release an active worker claim on a running task (hermes kanban reclaim). Warning: this interrupts the running worker — its claim is released and the card returns to ready. Optional grund is recorded by hermes on the reclaimed event; reclaiming a non-running card yields hermes' own note.",
+    shape: { profil: profileSchema, id: idSchema, grund: grundSchema }
+  },
+  {
+    name: "kanban_reassign",
+    description:
+      "Move a card to another profile (pass 'none' as zugewiesen_an to unassign). While the card runs under a live claim hermes requires vorher_reclaim=true — it adds --reclaim, which first releases the active claim and thereby interrupts the running worker; without it hermes refuses. Plain reassignment does not change the status.",
+    shape: {
+      profil: profileSchema,
+      id: idSchema,
+      zugewiesen_an: assigneeSchema,
+      vorher_reclaim: z.boolean().optional()
+        .describe("release an active claim before reassigning (required while the card runs; interrupts the worker)")
+    }
+  },
+  {
     name: "sessions_list",
     description:
       "List recent sessions of a profile from its read-only session store (id, source, start, last activity, first task line).",

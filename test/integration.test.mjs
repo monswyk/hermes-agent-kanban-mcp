@@ -33,7 +33,7 @@ test("server starts with no profile configuration at all", async () => {
   }
 });
 
-test("handshake exposes exactly the fourteen tools", async () => {
+test("handshake exposes exactly the eighteen tools", async () => {
   const root = makeHermesRoot();
   addProfile(root, "alpha");
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
@@ -50,6 +50,10 @@ test("handshake exposes exactly the fourteen tools", async () => {
         "kanban_get",
         "kanban_link",
         "kanban_list",
+        "kanban_reassign",
+        "kanban_reclaim",
+        "kanban_reopen_review",
+        "kanban_request_changes",
         "kanban_set_status",
         "kanban_specify",
         "kanban_unblock",
@@ -88,6 +92,24 @@ test("handshake exposes exactly the fourteen tools", async () => {
       arguments: { profil: "alpha", id: "t_1", status: "archived" }
     });
     assert.equal(badStatus.isError, true);
+
+    // The lifecycle tools are driven end-to-end over stdio as well.
+    const noGrund = await client.callTool({ name: "kanban_request_changes", arguments: { profil: "alpha", id: "t_1" } });
+    assert.equal(noGrund.isError, true); // zod requires the reason
+
+    const reopened = await client.callTool({
+      name: "kanban_reopen_review",
+      arguments: { profil: "alpha", id: "t_1", grund: "- needs work" }
+    });
+    assert.notEqual(reopened.isError, true);
+    assert.match(reopened.content[0].text, /^stub ok /);
+    assert.match(reopened.content[0].text, /\nresulting status: ready$/);
+
+    const badAssignee = await client.callTool({
+      name: "kanban_reassign",
+      arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "--x" }
+    });
+    assert.equal(badAssignee.isError, true);
   } finally {
     await client.close();
   }

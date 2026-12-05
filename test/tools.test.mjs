@@ -331,7 +331,10 @@ test("write tools answer with a non-empty text when hermes prints nothing", asyn
     ["kanban_link", { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" }, /^ok: linked t_p -> t_c$/],
     ["kanban_assign", { profil: "alpha", id: "t_1", zugewiesen_an: "beta" }, /^ok: t_1 assigned to beta$/],
     ["kanban_edit", { profil: "alpha", id: "t_1", titel: "x" }, /^ok: edited t_1$/],
-    ["kanban_set_status", { profil: "alpha", id: "t_1", status: "done" }, /^ok: t_1 -> done$/]
+    ["kanban_set_status", { profil: "alpha", id: "t_1", status: "done" }, /^ok: t_1 -> done$/],
+    ["kanban_request_changes", { profil: "alpha", id: "t_1", grund: "x" }, /^ok: requested changes on t_1$/],
+    ["kanban_reclaim", { profil: "alpha", id: "t_1" }, /^ok: reclaimed claim on t_1$/],
+    ["kanban_reassign", { profil: "alpha", id: "t_1", zugewiesen_an: "beta" }, /^ok: t_1 reassigned to beta$/]
   ];
   for (const [name, args, re] of cases) {
     const res = await tools[name](args);
@@ -471,6 +474,104 @@ test("kanban_unblock read-back failure still returns ok with a note", async () =
   assert.equal(quiet.ok, true);
   assert.match(quiet.text, /^ok: unblocked t_1$/m);
   assert.match(quiet.text, /did not report a status/);
+});
+
+test("kanban_request_changes maps to request-changes -- <id> <grund>", async () => {
+  const echo = buildTools(cfg("echo"));
+  const res = await echo.kanban_request_changes({ profil: "alpha", id: "t_1", grund: "add tests" });
+  assert.deepEqual(JSON.parse(res.text).argv, ["-p", "alpha", "kanban", "request-changes", "--", "t_1", "add tests"]);
+
+  // The reason is one positional token after '--'; a leading dash stays inert.
+  const dash = await echo.kanban_request_changes({ profil: "alpha", id: "t_1", grund: "- not good" });
+  assert.deepEqual(JSON.parse(dash.text).argv, ["-p", "alpha", "kanban", "request-changes", "--", "t_1", "- not good"]);
+
+  // hermes requires the reason (nargs '+'), so the tool does too.
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_request_changes({ profil: "alpha", id: "t_1" }), ValidationError);
+  await assert.rejects(() => failing.kanban_request_changes({ profil: "alpha", id: "t_1", grund: "" }), ValidationError);
+  await assert.rejects(() => failing.kanban_request_changes({ profil: "alpha", id: "--json", grund: "x" }), ValidationError);
+
+  const failed = await failing.kanban_request_changes({ profil: "alpha", id: "t_1", grund: "x" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /boom: simulated failure/);
+});
+
+test("kanban_reopen_review maps to reopen-review [--reason=] -- <id> and reads back the status", async () => {
+  const echo = buildTools(cfg("echo"));
+  // The tool makes a second call (the read-back show); the first line of the
+  // answer is the reopen-review call's own echoed output.
+  const plain = await echo.kanban_reopen_review({ profil: "alpha", id: "t_1" });
+  assert.deepEqual(JSON.parse(plain.text.split("\n")[0]).argv, ["-p", "alpha", "kanban", "reopen-review", "--", "t_1"]);
+
+  const withReason = await echo.kanban_reopen_review({ profil: "alpha", id: "t_1", grund: "- not good" });
+  assert.deepEqual(JSON.parse(withReason.text.split("\n")[0]).argv, [
+    "-p", "alpha", "kanban", "reopen-review", "--reason=- not good", "--", "t_1"
+  ]);
+
+  // Where the card lands is hermes' decision (ready, or todo with an open
+  // parent) — so it is read back and stated, exactly as in kanban_unblock.
+  const real = buildTools(cfg("kanban"));
+  const reopened = await real.kanban_reopen_review({ profil: "alpha", id: "t_1" });
+  assert.equal(reopened.ok, true);
+  assert.match(reopened.text, /^stub ok /);
+  assert.match(reopened.text, /\nresulting status: ready$/);
+
+  // Silent success still answers with the fallback line plus read-back note.
+  const silent = buildTools(cfg("empty"));
+  const quiet = await silent.kanban_reopen_review({ profil: "alpha", id: "t_1" });
+  assert.match(quiet.text, /^ok: reopened review for t_1$/m);
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_reopen_review({ profil: "alpha", id: "--json" }), ValidationError);
+  await assert.rejects(() => failing.kanban_reopen_review({ profil: "alpha", id: "t_1", grund: "" }), ValidationError);
+  const failed = await failing.kanban_reopen_review({ profil: "alpha", id: "t_1" });
+  assert.equal(failed.ok, false);
+});
+
+test("kanban_reclaim maps to reclaim [--reason=] -- <id>", async () => {
+  const echo = buildTools(cfg("echo"));
+  assert.deepEqual(
+    JSON.parse((await echo.kanban_reclaim({ profil: "alpha", id: "t_1" })).text).argv,
+    ["-p", "alpha", "kanban", "reclaim", "--", "t_1"]
+  );
+  assert.deepEqual(
+    JSON.parse((await echo.kanban_reclaim({ profil: "alpha", id: "t_1", grund: "- worker died" })).text).argv,
+    ["-p", "alpha", "kanban", "reclaim", "--reason=- worker died", "--", "t_1"]
+  );
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_reclaim({ profil: "alpha", id: "bad id" }), ValidationError);
+  await assert.rejects(() => failing.kanban_reclaim({ profil: "alpha", id: "t_1", grund: "" }), ValidationError);
+});
+
+test("kanban_reassign maps to reassign [--reclaim] -- <id> <profile>", async () => {
+  const echo = buildTools(cfg("echo"));
+  assert.deepEqual(
+    JSON.parse((await echo.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "beta" })).text).argv,
+    ["-p", "alpha", "kanban", "reassign", "--", "t_1", "beta"]
+  );
+  // 'none' unassigns — hermes convention, and it passes the id pattern.
+  assert.deepEqual(
+    JSON.parse((await echo.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "none" })).text).argv,
+    ["-p", "alpha", "kanban", "reassign", "--", "t_1", "none"]
+  );
+  assert.deepEqual(
+    JSON.parse((await echo.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "beta", vorher_reclaim: true })).text).argv,
+    ["-p", "alpha", "kanban", "reassign", "--reclaim", "--", "t_1", "beta"]
+  );
+
+  const failing = buildTools(cfg("fail"));
+  await assert.rejects(() => failing.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "--x" }), ValidationError);
+  await assert.rejects(() => failing.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "" }), ValidationError);
+  await assert.rejects(
+    () => failing.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "beta", vorher_reclaim: "yes" }),
+    /vorher_reclaim must be a boolean/
+  );
+
+  // hermes' own refusal for a claimed card without --reclaim passes through.
+  const failed = await failing.kanban_reassign({ profil: "alpha", id: "t_1", zugewiesen_an: "beta" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /boom: simulated failure/);
 });
 
 test("kanban_specify and kanban_decompose map to --json with the id after '--'", async () => {
