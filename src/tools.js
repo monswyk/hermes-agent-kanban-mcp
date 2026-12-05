@@ -71,14 +71,26 @@ function omitHeartbeats(data, keep) {
   return { ...data, events: kept, heartbeats_omitted: omitted };
 }
 
-// kanban_set_status -> real subcommands. There is no hermes subcommand that
-// moves an arbitrary card back to 'todo'; that case errors out explicitly.
+// kanban_set_status -> real subcommands (each shape taken from its --help).
+// There is no hermes subcommand that moves an arbitrary card back to 'todo';
+// that case errors out explicitly. schedule, promote and block take a free-text
+// reason as positionals after the id, so grund rides along there; complete and
+// request-review have no such positional (an extra token would be read as one
+// more task id), so grund is refused for them before anything is invoked.
 const STATUS_COMMANDS = {
   done: (id) => ["complete", "--", id],
-  blocked: (id) => ["block", "--", id],
+  blocked: (id, grund) => ["block", "--", id, ...reasonArgs(grund)],
   review: (id) => ["request-review", "--", id],
-  ready: (id) => ["promote", "--", id]
+  ready: (id, grund) => ["promote", "--", id, ...reasonArgs(grund)],
+  scheduled: (id, grund) => ["schedule", "--", id, ...reasonArgs(grund)]
 };
+
+// Targets whose hermes subcommand accepts a free-text reason positional.
+const REASON_STATUSES = new Set(["ready", "blocked", "scheduled"]);
+
+function reasonArgs(grund) {
+  return grund === undefined ? [] : [grund];
+}
 
 // Options are always passed as a single token "--name=value": with a separate
 // pair, a value that starts with "-" is read by argparse as an option
@@ -232,21 +244,29 @@ export function buildTools(cfg) {
       const profile = checkProfile(cfg, args.profil);
       const id = assertId(args.id, "id");
       assertStatus(args.status, SET_STATUSES);
+      // grund is validated against the target before anything else: a reason
+      // for a subcommand that takes none is refused, never silently dropped.
+      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      if (grund !== undefined && !REASON_STATUSES.has(args.status)) {
+        throw new ValidationError(
+          `grund is only accepted with status 'scheduled', 'ready' or 'blocked' (hermes records a reason there); '${args.status}' has no reason argument`
+        );
+      }
       if (args.status === "todo") {
         return {
           ok: false,
           error:
-            "hermes has no subcommand to move a card back to 'todo'; supported targets: ready (promote), review (request-review), done (complete), blocked (block) — and unblocking a blocked card lands in todo while an unfinished parent remains"
+            "hermes has no subcommand to move a card back to 'todo'; kanban_unblock lands on todo while an unfinished parent remains, and cards created with unfinished parents start in todo — supported targets here: scheduled (schedule), ready (promote), review (request-review), done (complete), blocked (block)"
         };
       }
       if (args.status === "triage") {
         return {
           ok: false,
           error:
-            "hermes has no subcommand to move an existing card into 'triage'; park new cards at creation with kanban_create startstatus='triage'"
+            "hermes has no subcommand to move an existing card into 'triage'; park new cards at creation with kanban_create startstatus='triage' — a card already sitting in triage is released by kanban_specify or kanban_decompose"
         };
       }
-      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id));
+      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id, grund));
       return res.ok ? okText(res, `ok: ${id} -> ${args.status}`) : hermesError(res);
     },
 

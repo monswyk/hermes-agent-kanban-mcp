@@ -52,8 +52,8 @@ test("session id pattern: leading '_' allowed by rule set, length capped at 128"
   assert.throws(() => assertSessionId("s".repeat(129)), ValidationError);
 });
 
-test("set-status list is exactly the six fixed statuses", () => {
-  assert.deepEqual(SET_STATUSES, ["todo", "ready", "review", "done", "blocked", "triage"]);
+test("set-status list is exactly the seven fixed statuses", () => {
+  assert.deepEqual(SET_STATUSES, ["todo", "ready", "review", "done", "blocked", "triage", "scheduled"]);
   for (const s of SET_STATUSES) assert.equal(assertStatus(s), s);
   for (const bad of ["archived", "running", "TRIAGE", "", "delete"]) {
     assert.throws(() => assertStatus(bad), ValidationError);
@@ -61,7 +61,7 @@ test("set-status list is exactly the six fixed statuses", () => {
 });
 
 test("start-status and workspace lists match what hermes create offers", () => {
-  assert.deepEqual(START_STATUSES, ["triage", "blocked", "todo"]);
+  assert.deepEqual(START_STATUSES, ["triage", "blocked", "scheduled", "todo"]);
   assert.deepEqual(WORKSPACE_KINDS, ["scratch", "worktree", "dir"]);
   assert.equal(assertChoice("triage", START_STATUSES, "startstatus"), "triage");
   for (const bad of ["ready", "running", "", "TRIAGE"]) {

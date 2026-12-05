@@ -272,6 +272,15 @@ test("kanban_set_status rejects triage with the real path named, without calling
   assert.equal(res.ok, false);
   assert.match(res.error, /'triage'/);
   assert.match(res.error, /startstatus/);
+  assert.match(res.error, /kanban_specify or kanban_decompose/);
+});
+
+test("kanban_set_status rejects todo with the real paths named, without calling hermes", async () => {
+  const failing = buildTools(cfg("fail"));
+  const res = await failing.kanban_set_status({ profil: "alpha", id: "t_1", status: "todo" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /'todo'/);
+  assert.match(res.error, /kanban_unblock lands on todo/);
 });
 
 test("write tools answer with a non-empty text when hermes prints nothing", async () => {
@@ -323,7 +332,8 @@ test("kanban_set_status maps each status to its real subcommand", async () => {
     done: "complete",
     blocked: "block",
     review: "request-review",
-    ready: "promote"
+    ready: "promote",
+    scheduled: "schedule"
   };
   for (const [status, sub] of Object.entries(expected)) {
     const res = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status });
@@ -340,6 +350,32 @@ test("kanban_set_status maps each status to its real subcommand", async () => {
       ValidationError
     );
   }
+});
+
+test("kanban_set_status grund rides as the reason for schedule/promote/block only", async () => {
+  const echo = buildTools(cfg("echo"));
+  for (const [status, sub] of [["scheduled", "schedule"], ["ready", "promote"], ["blocked", "block"]]) {
+    const res = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status, grund: "wait for API keys" });
+    assert.deepEqual(parsedText(res).argv, ["-p", "alpha", "kanban", sub, "--", "t_1", "wait for API keys"]);
+  }
+
+  // A leading-dash reason stays one inert token after '--'.
+  const dashed = await echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "scheduled", grund: "- blocked on review" });
+  assert.deepEqual(parsedText(dashed).argv, ["-p", "alpha", "kanban", "schedule", "--", "t_1", "- blocked on review"]);
+
+  // Targets whose subcommand takes no reason refuse grund before hermes starts
+  // (the fail stub would produce a different error if anything were invoked).
+  const failing = buildTools(cfg("fail"));
+  for (const status of ["done", "review", "todo", "triage"]) {
+    await assert.rejects(
+      () => failing.kanban_set_status({ profil: "alpha", id: "t_1", status, grund: "x" }),
+      /grund is only accepted/
+    );
+  }
+
+  // Empty and oversized reasons are rejected by validation.
+  await assert.rejects(() => echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "scheduled", grund: "" }), ValidationError);
+  await assert.rejects(() => echo.kanban_set_status({ profil: "alpha", id: "t_1", status: "ready", grund: "z".repeat(10001) }), ValidationError);
 });
 
 test("ids starting with '-' are rejected by validation, never reaching hermes", async () => {

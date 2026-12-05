@@ -11,13 +11,16 @@ export const SESSION_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
 
 // Statuses kanban_set_status may move a card to (fixed list). "todo" and
 // "triage" are listed so the handler can reject them with an error that names
-// the real hermes path instead of a bare enum mismatch.
-export const SET_STATUSES = ["todo", "ready", "review", "done", "blocked", "triage"];
+// the real hermes path instead of a bare enum mismatch. "scheduled" maps to
+// `hermes kanban schedule`.
+export const SET_STATUSES = ["todo", "ready", "review", "done", "blocked", "triage", "scheduled"];
 
 // Statuses kanban_create may park a new card in: triage via `--triage`,
-// blocked via `--initial-status=blocked`. "todo" is listed for the same reason
-// as above — hermes has no create flag for it, so the handler explains.
-export const START_STATUSES = ["triage", "blocked", "todo"];
+// blocked via `--initial-status=blocked`, scheduled via that create followed
+// by `schedule` (hermes has no create flag for scheduled). "todo" is listed
+// for the same reason as above — hermes has no create flag for it, so the
+// handler explains.
+export const START_STATUSES = ["triage", "blocked", "scheduled", "todo"];
 
 // Workspace kinds kanban_create accepts (`--workspace scratch|worktree|dir:<path>`).
 export const WORKSPACE_KINDS = ["scratch", "worktree", "dir"];

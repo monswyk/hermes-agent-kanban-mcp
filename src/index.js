@@ -14,6 +14,15 @@ const profileSchema = z
   .regex(PROFILE_RE)
   .describe("Hermes profile for this call; it must exist in the Hermes home (checked per call, 'default' is the root itself)");
 const idSchema = z.string().regex(ID_RE);
+// Free-text reason for subcommands that record one (schedule, promote, block,
+// unblock). Where a target takes no reason the handler rejects it instead of
+// silently dropping it.
+const grundSchema = z
+  .string()
+  .min(1)
+  .max(10000)
+  .optional()
+  .describe("reason note recorded by hermes; only accepted where the target subcommand takes one");
 // The assignee is only checked against the id pattern (as in tools.js): it names a
 // worker/profile inside hermes, and hermes itself decides whether it can be assigned.
 const assigneeSchema = z.string().regex(ID_RE).describe("assignee name (id pattern; hermes validates it)");
@@ -81,8 +90,8 @@ const TOOL_DEFS = [
   {
     name: "kanban_set_status",
     description:
-      "Move a card to another status. Mapping: ready=promote, review=request-review, done=complete, blocked=block. 'todo' and 'triage' are rejected with an error naming the real hermes path (no subcommand for them).",
-    shape: { profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES) }
+      "Move a card to another status. Mapping: scheduled=schedule, ready=promote, review=request-review, done=complete, blocked=block. The optional grund is hermes' reason note — accepted for scheduled/ready/blocked, refused for the others. 'todo' and 'triage' are rejected with an error naming the real hermes path (kanban_unblock lands on todo while an unfinished parent remains; kanban_specify / kanban_decompose release a card sitting in triage).",
+    shape: { profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES), grund: grundSchema }
   },
   {
     name: "sessions_list",
