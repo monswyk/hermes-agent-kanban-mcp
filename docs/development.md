@@ -2,9 +2,30 @@
 
 ## Current state
 
-v0.1.0 plus parked cards, workspaces and the closed status gap: MCP server (stdio) for Hermes kanban and session reading; 14 tools, 79 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.1.0 plus parked cards, workspaces, the closed status gap and the completed card lifecycle: MCP server (stdio) for Hermes kanban and session reading; 20 tools, 89 tests green. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.1.0 — Bulk id list rules in validate.js
+
+- What: BULK_IDS_MAX (50) and assertBulkIds() — each entry must match the id pattern, the list is capped, duplicates are refused and it must not repeat the primary id; checked before any hermes call.
+- Why: weitere_ids opens one call to many cards; without a per-entry pattern check and a cap, bulk arguments would bypass the hardening every single id already gets.
+- Key files: src/validate.js.
+- Tests: 81 (previously 79).
+
+### v0.1.0 — Review and claim lifecycle tools
+
+- What: kanban_request_changes {profil, id, grund required} → `request-changes -- <id> <grund>`; kanban_reopen_review → `reopen-review [--reason=<grund>] -- <id>` with the resulting-status read-back; kanban_reclaim → `reclaim [--reason=<grund>] -- <id>` (description warns it interrupts the running worker); kanban_reassign → `reassign [--reclaim] -- <id> <zugewiesen_an>` via vorher_reclaim.
+- Why: reviewers and operators could approve or park cards but not send them back, reopen a review, release a stuck claim or move a card between profiles — all four exist in the CLI (--help verified).
+- Key files: src/tools.js, src/index.js.
+- Tests: 85 (previously 81).
+
+### v0.1.0 — kanban_unlink, kanban_archive and weitere_ids bulk support
+
+- What: unlink mirrors link; archive uses repeated positionals and deliberately omits hermes' `--rm` permanent delete; set_status (scheduled/ready/blocked via `--ids`, done via repeated ids), unblock and archive accept weitere_ids (validated by assertBulkIds, refused for review which takes one id); bulk answers report hermes' output unchanged, so the unblock read-back is skipped in bulk mode.
+- Why: closing a card, releasing claims and removing edges one card per call forced N calls for board clean-up; hermes supports bulk natively and the response must not be rewritten.
+- Key files: src/tools.js, src/index.js, test/fixtures/stub.mjs unchanged.
+- Tests: 89 (previously 85).
 
 ### v0.1.0 — Separate timeout budget for auxiliary-LLM calls
 

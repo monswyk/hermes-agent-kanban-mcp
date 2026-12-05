@@ -12,6 +12,22 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ### Added
 
+- New lifecycle tools `kanban_request_changes` (`request-changes -- <id> <grund>`,
+  reviewer verdict returning the active review run to its implementer),
+  `kanban_reopen_review` (`reopen-review [--reason=<grund>] -- <id>`, with the
+  resulting-status read-back `kanban_unblock` uses), `kanban_reclaim`
+  (releases an active worker claim — it interrupts the running worker),
+  `kanban_reassign` (`reassign [--reclaim] -- <id> <zugewiesen_an>`;
+  `vorher_reclaim: true` adds hermes' `--reclaim`), `kanban_unlink` (mirror of
+  `kanban_link`) and `kanban_archive` (`archive -- <id> [further ids]`;
+  hermes' permanent-delete mode `--rm` is not exposed).
+- Bulk support where the hermes subcommand natively takes several ids: a new
+  optional `weitere_ids` (at most 50 entries, each validated as an id, no
+  duplicates, not a repeat of the primary id) on `kanban_set_status` (targets
+  `scheduled`, `ready`, `blocked`, `done`; refused for `review`),
+  `kanban_unblock` and `kanban_archive`. Each uses the subcommand's own bulk
+  form (`--ids <further…>` or repeated ids) and reports hermes' output
+  unchanged.
 - New tool `kanban_unblock` (`hermes kanban unblock [--reason=<grund>] -- <id>`):
   releases cards parked in `blocked` or `scheduled`; the answer reads the card
   back and states the resulting status (`ready`, or `todo` while an unfinished

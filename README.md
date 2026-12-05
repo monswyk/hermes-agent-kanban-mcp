@@ -71,7 +71,7 @@ Auto-detection order for the Hermes home: `HKM_HERMES_HOME` → a plausible `HER
 
 ## Tool reference
 
-Fourteen tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
+Twenty tools are exposed. Every result arrives as a single text content block: successful calls pretty-print JSON (2-space indent) or pass through hermes' stdout line for line; when a write subcommand succeeds without printing anything, the server returns a synthesized `ok: …` line rather than an empty block; failed calls arrive with the MCP error flag set and one plain-text message. The tables below list each argument's type, whether it is required, and its limits as enforced in `src/validate.js` and `src/index.js`.
 
 Common patterns: `profil` always matches `^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`; task ids match the same pattern; a value that starts with `-` is never a valid name or id.
 
@@ -167,6 +167,18 @@ Returns: hermes' stdout line as plain text.
 Linked t_p -> t_c
 ```
 
+### kanban_unlink
+
+Same arguments as `kanban_link`. Hermes command: `hermes -p <profile> kanban unlink -- <eltern_id> <kind_id>` — the mirror of `link`: it removes that parent→child edge. Hermes' own note about what the removal changes for the child (e.g. a card held in `todo` by that parent) is returned as-is.
+
+```json
+{ "profil": "default", "eltern_id": "t_p", "kind_id": "t_c" }
+```
+
+```text
+Unlinked t_p -> t_c
+```
+
 ### kanban_comment
 
 | Argument | Type   | Required | Limits |
@@ -226,14 +238,16 @@ Edited t_new
 
 ### kanban_set_status
 
-| Argument | Type   | Required | Limits |
-| -------- | ------ | -------- | ------ |
-| `profil` | string | yes      | as above, must exist |
-| `id`     | string | yes      | id pattern |
-| `status` | string | yes      | one of `scheduled`, `ready`, `review`, `done`, `blocked`, `todo`, `triage` — but `todo` and `triage` are rejected at runtime (see below) |
-| `grund`  | string | no       | ≤ 10000 characters; hermes' reason note, accepted only with `scheduled`, `ready` and `blocked` — refused elsewhere instead of being silently dropped |
+| Argument      | Type     | Required | Limits |
+| ------------- | -------- | -------- | ------ |
+| `profil`      | string   | yes      | as above, must exist |
+| `id`          | string   | yes      | id pattern |
+| `status`      | string   | yes      | one of `scheduled`, `ready`, `review`, `done`, `blocked`, `todo`, `triage` — but `todo` and `triage` are rejected at runtime (see below) |
+| `grund`       | string   | no       | ≤ 10000 characters; hermes' reason note, accepted only with `scheduled`, `ready` and `blocked` — refused elsewhere instead of being silently dropped |
+| `weitere_ids` | string[] | no       | at most 50 entries, each id pattern, no duplicates and not a repeat of `id`; applies the same transition to several cards (see below) |
 
 Hermes command per target: `scheduled` → `kanban schedule -- <id> [reason]`, `ready` → `kanban promote -- <id> [reason]`, `review` → `kanban request-review -- <id>`, `done` → `kanban complete -- <id>`, `blocked` → `kanban block -- <id> [reason]`. The optional `grund` is the free-text reason hermes records (for `block` it is also appended as a comment).
+With `weitere_ids` the same transition runs over several cards in one hermes call, using each subcommand's own bulk form: repeated ids for `done`, and `--ids <further…>` before the primary id for `scheduled`/`ready`/`blocked`. The target `review` takes a single id, so `weitere_ids` is refused there with a validation error.
 Returns: hermes' stdout line as plain text.
 
 No subcommand moves an existing card to `todo` or into `triage`, so the tool refuses both with an error naming the real path instead of faking it: release a triage card via `kanban_specify` / `kanban_decompose` (park one at creation with `startstatus: "triage"`), and cards with unfinished parents are created in `todo` by hermes itself — `kanban_unblock` lands there too while a parent is open.
@@ -248,13 +262,15 @@ Completed t_1
 
 ### kanban_unblock
 
-| Argument | Type   | Required | Limits |
-| -------- | ------ | -------- | ------ |
-| `profil` | string | yes      | as above, must exist |
-| `id`     | string | yes      | id pattern |
-| `grund`  | string | no       | ≤ 10000 characters; recorded by hermes as the unblock reason (`--reason=<grund>`) |
+| Argument      | Type     | Required | Limits |
+| ------------- | -------- | -------- | ------ |
+| `profil`      | string   | yes      | as above, must exist |
+| `id`          | string   | yes      | id pattern |
+| `grund`       | string   | no       | ≤ 10000 characters; recorded by hermes as the unblock reason (`--reason=<grund>`) |
+| `weitere_ids` | string[] | no       | at most 50 entries, each id pattern, no duplicates and not a repeat of `id`; releases several cards in one call (see below) |
 
 Hermes command: `kanban unblock [--reason=<grund>] -- <id>`. Releases a card parked in `blocked` or `scheduled`; hermes moves it to `ready`, or keeps it in `todo` while an unfinished parent remains. The tool then reads the card back with `show --json` and appends `resulting status: ready` (or `todo`). A failed read-back never turns the successful release into an error — it adds a note instead.
+With `weitere_ids` all named cards are released in one call (`unblock … -- <id> <further…>`); the answer then reports hermes' own per-id lines unchanged, without a read-back.
 
 ```json
 { "profil": "default", "id": "t_1" }
@@ -277,6 +293,70 @@ Hermes command: `kanban specify --json -- <id>`. hermes' auxiliary specifier LLM
 ### kanban_decompose
 
 Same arguments as `kanban_specify`. Hermes command: `kanban decompose --json -- <id>`. Instead of promoting one card, hermes' auxiliary LLM turns a triage card into a graph of child tasks; same timeout budget and error pass-through as `kanban_specify`.
+
+### kanban_request_changes
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+| `grund`  | string | yes      | 1–10000 characters; the concrete changes hermes records for the implementer |
+
+Hermes command: `hermes -p <profile> kanban request-changes -- <id> <grund>` — the reviewer verdict: it returns the **active review run** to its implementer with `grund` as the required changes. A card merely sitting in status `review` has no active run; hermes then refuses (`task is not in an active review run`) and that line is passed through unchanged.
+
+```json
+{ "profil": "default", "id": "t_1", "grund": "Add the bulk tests first." }
+```
+
+### kanban_reopen_review
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+| `grund`  | string | no       | ≤ 10000 characters; recorded by hermes as a comment before reopening (`--reason=<grund>`) |
+
+Hermes command: `hermes -p <profile> kanban reopen-review [--reason=<grund>] -- <id>` — sends a card sitting in `review` back for changes without a verdict. Like `kanban_unblock`, where the card lands is hermes' decision (`ready`, or `todo` while an unfinished parent remains), so the tool reads the card back and states the resulting status.
+
+```json
+{ "profil": "default", "id": "t_1", "grund": "Still needs the read-back test." }
+```
+
+```text
+Reopened t_1: Still needs the read-back test.
+resulting status: ready
+```
+
+### kanban_reclaim
+
+| Argument | Type   | Required | Limits |
+| -------- | ------ | -------- | ------ |
+| `profil` | string | yes      | as above, must exist |
+| `id`     | string | yes      | id pattern |
+| `grund`  | string | no       | ≤ 10000 characters; recorded by hermes on the reclaimed event (`--reason=<grund>`) |
+
+Hermes command: `hermes -p <profile> kanban reclaim [--reason=<grund>] -- <id>` — releases an active worker claim. **This interrupts the running worker**: its claim is released and the card returns to `ready`. Reclaiming a card that is not running yields hermes' own note, passed through.
+
+### kanban_reassign
+
+| Argument         | Type    | Required | Limits |
+| ---------------- | ------- | -------- | ------ |
+| `profil`         | string  | yes      | as above, must exist |
+| `id`             | string  | yes      | id pattern |
+| `zugewiesen_an`  | string  | yes      | id pattern; `'none'` unassigns |
+| `vorher_reclaim` | boolean | no       | default `false`; adds hermes' `--reclaim` (see below) |
+
+Hermes command: `hermes -p <profile> kanban reassign [--reclaim] -- <id> <zugewiesen_an>` — moves the card to another profile without changing its status. While the card runs under a live claim, hermes requires `--reclaim`: set `vorher_reclaim: true` for that (it releases the active claim first and thereby interrupts the running worker); without it hermes refuses and the error is passed through.
+
+### kanban_archive
+
+| Argument      | Type     | Required | Limits |
+| ------------- | -------- | -------- | ------ |
+| `profil`      | string   | yes      | as above, must exist |
+| `id`          | string   | yes      | id pattern |
+| `weitere_ids` | string[] | no       | at most 50 entries, each id pattern, no duplicates and not a repeat of `id`; archives several cards in one call |
+
+Hermes command: `hermes -p <profile> kanban archive -- <id> [further ids]`. Archived cards leave the board's active views but stay on the board — readable with `kanban_list` `status: "archived"`. Hermes' permanent-delete mode (`--rm`) is deliberately not exposed.
 
 ### sessions_list
 
@@ -350,6 +430,8 @@ The argument names of this server are German and must be passed exactly as writt
 | `eltern_id`      | parent id                                                  |
 | `kind_id`        | child id                                                   |
 | `grund`          | reason (hermes' free-text note where its subcommand takes one) |
+| `weitere_ids`    | further task ids processed in the same bulk call             |
+| `vorher_reclaim` | reclaim first (release an active worker claim beforehand)     |
 | `letzte_n`       | last n                                                     |
 | `startstatus`    | start status (parking at creation)                         |
 | `arbeitsbereich` | workspace kind                                             |
@@ -364,7 +446,7 @@ All other arguments (`id`, `status`, `text`, `session_id`, `limit`, `heartbeats`
 - **No option injection.** Values reach the hermes CLI so they can never be mistaken for flags: every option with a value travels as one single argument (`--body=…`, `--assignee=…`, `--status=…`, `--parent=…`), and free text (a task title, a comment body) is placed after a literal `--`, which the parser treats as "end of options". A title such as `--help` therefore arrives as a plain value. Empty titles and comments are rejected.
 - **No shell.** Hermes is invoked exclusively via `execFile` with an argv array (`shell: false`). An argument like `"; rm -rf …"` stays a single inert string token.
 - **Environment isolation.** Child processes receive only `PATH` and `HOME` — plus `HERMES_HOME` if (and only if) the operator explicitly set `HKM_HERMES_HOME`. No other environment variable ever reaches hermes.
-- **No destructive tools.** There is no delete, unlink, archive or gc tool; writes are limited to create, link, comment, assign, edit (title/body replacement) and the four supported status transitions.
+- **No destructive tools.** There is no delete, purge or gc tool, and hermes' permanent-delete mode (`archive --rm`) is deliberately not exposed; `kanban_archive` only hides cards from the active views (they stay readable via `kanban_list` with `status: "archived"`). Writes are limited to create, link/unlink (dependency edges), comment, assign/reassign, reclaim and status transitions.
 - **Read-only sessions.** The session store is opened with `readOnly: true` (`SQLITE_OPEN_READONLY`); nothing else in the code base touches files beyond the profile-existence checks.
 - **Bounded output.** Each hermes call is bounded by `HKM_TIMEOUT_MS` (default 30 s) and its stdout/stderr each capped at 50000 characters — a `[truncated]` marker is appended when cutting. Session message text is capped at 20000 characters, and heartbeat events are omitted from card reads by default.
 - **Sanitized errors.** Hermes error texts are returned unchanged except lines that point at SSH or private-key material (replaced with `[redacted]`); environment values are never echoed.
@@ -444,7 +526,7 @@ src/config.js      startup configuration from the environment (no profile config
 src/validate.js    shared validation rules: patterns, status lists, length caps
 src/profiles.js    read-only profile resolution and existence checks
 src/hermes.js      the only place hermes is invoked (execFile, no shell), truncation, error sanitizing
-src/tools.js       fourteen tool handlers mapping onto hermes subcommands or store queries
+src/tools.js       twenty tool handlers mapping onto hermes subcommands or store queries
 src/sessions.js    read-only SQLite access to the session store
 test/helpers.mjs   staged stub binaries and a fixture session store for tests
 test/fixtures/stub.mjs  single stand-in source; behaviour is chosen by file name
@@ -457,7 +539,7 @@ test/validate.test.mjs  each pattern, list and cap in isolation
 test/integration.test.mjs end-to-end MCP handshake over stdio
 ```
 
-Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **79 tests, 79 pass**. See [docs/development.md](docs/development.md) for the change log.
+Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **89 tests, 89 pass**. See [docs/development.md](docs/development.md) for the change log.
 
 ## License
 
