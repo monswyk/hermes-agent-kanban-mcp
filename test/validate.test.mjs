@@ -27,6 +27,7 @@ import {
   SKILLS_MAX,
   PRIORITY_MIN,
   PRIORITY_MAX,
+  RETRIES_MIN,
   RETRIES_MAX,
   GOAL_TURNS_MAX,
   METADATA_MAX,
@@ -196,13 +197,18 @@ test("skills: id pattern per entry, at most 20 entries", () => {
   }
 });
 
-test("duration: seconds or 90s/30m/2h/1d, plain integer numbers accepted", () => {
-  for (const ok of ["300", "90s", "30m", "2h", "1d", "1.5h"]) {
+test("duration: bare form is whole seconds only; suffixed form must floor to >= 1s", () => {
+  // hermes parses a bare value with int() (so bare fractions are malformed to
+  // the CLI) and a suffixed value with int(n * unit) — that floored value is
+  // the cap the dispatcher enforces, so it must reach at least 1 second.
+  for (const ok of ["300", "90s", "30m", "2h", "1d", "1s", "1.5h", "1.9s"]) {
     assert.equal(assertDuration(ok), ok);
   }
   assert.equal(assertDuration(300), "300"); // JSON number -> string seconds
-  // Anything malformed, non-positive or option-shaped is refused before argv.
-  for (const bad of ["", "0", "0s", "-", "-300", "30x", "s", "h30", "3 0m", "1w", "1e3", "300.", ".5h", "30S", 0, -1, 1.5, null, undefined, {}]) {
+  // Anything malformed, sub-second after hermes' floor, or option-shaped is refused before argv.
+  for (const bad of ["", "0", "0s", "0.5s", "0.2s", "0.99s", "0.0h", "1.5", "0.5",
+    "-", "-300", "30x", "s", "h30", "3 0m", "1w", "1e3", "300.", ".5h", "30S",
+    0, -1, 1.5, null, undefined, {}]) {
     assert.throws(() => assertDuration(bad), ValidationError);
   }
 });
@@ -213,8 +219,11 @@ test("priority, retries and goal turns are plain bounded integers", () => {
   assert.equal(assertInt(3, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), 3);
   assert.throws(() => assertInt(PRIORITY_MAX + 1, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), ValidationError);
   assert.throws(() => assertInt(1.5, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), ValidationError);
-  assert.equal(assertInt(0, 0, RETRIES_MAX, undefined, "max_wiederholungen"), 0);
-  assert.throws(() => assertInt(-1, 0, RETRIES_MAX, undefined, "max_wiederholungen"), ValidationError);
+  // hermes refuses --max-retries below 1 itself; RETRIES_MIN mirrors that.
+  assert.equal(RETRIES_MIN, 1);
+  assert.equal(assertInt(RETRIES_MIN, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen"), 1);
+  assert.throws(() => assertInt(0, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen"), ValidationError);
+  assert.throws(() => assertInt(-1, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen"), ValidationError);
   assert.equal(assertInt(1, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden"), 1);
   assert.throws(() => assertInt(0, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden"), ValidationError);
 });

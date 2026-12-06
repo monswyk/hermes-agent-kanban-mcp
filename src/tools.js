@@ -19,6 +19,7 @@ import {
   assertSkills,
   assertDuration,
   assertModelName,
+  isModelClearWord,
   assertContract,
   assertGitRef,
   assertMetadata,
@@ -35,6 +36,7 @@ import {
   TEXT_MAX,
   PRIORITY_MIN,
   PRIORITY_MAX,
+  RETRIES_MIN,
   RETRIES_MAX,
   GOAL_TURNS_MAX,
   PROFILE_RE,
@@ -320,7 +322,7 @@ export function buildTools(cfg) {
       const prioritaet = assertInt(args.prioritaet, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet");
       const skills = args.skills !== undefined ? assertSkills(args.skills) : undefined;
       const maxLaufzeit = args.max_laufzeit !== undefined ? assertDuration(args.max_laufzeit) : undefined;
-      const maxWiederholungen = assertInt(args.max_wiederholungen, 0, RETRIES_MAX, undefined, "max_wiederholungen");
+      const maxWiederholungen = assertInt(args.max_wiederholungen, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen");
       const modell = args.modell !== undefined ? assertModelName(args.modell, "modell") : undefined;
       const anbieter = args.anbieter !== undefined ? assertModelName(args.anbieter, "anbieter") : undefined;
       if (anbieter !== undefined && modell === undefined) {
@@ -472,22 +474,27 @@ export function buildTools(cfg) {
     async kanban_set_model(args) {
       const profile = checkProfile(cfg, args.profil);
       const id = assertId(args.id, "id");
-      const modell = args.modell !== undefined ? assertModelName(args.modell, "modell") : undefined;
+      const modellRaw = args.modell !== undefined ? assertModelName(args.modell, "modell") : undefined;
+      // A clear word is not a model name: hermes maps none/-/null/"" to "clear".
+      // Normalize it here so the value is never reported as a stored model and
+      // argv carries exactly one clear form (no model token at all).
+      const clears = modellRaw === undefined || isModelClearWord(modellRaw);
       const anbieter = args.anbieter !== undefined ? assertModelName(args.anbieter, "anbieter") : undefined;
-      if (anbieter !== undefined && modell === undefined) {
+      if (anbieter !== undefined && clears) {
         throw new ValidationError(
-          "anbieter requires modell (set-model takes a provider only together with a model)"
+          "anbieter requires modell (set-model takes a provider only together with a real model; " +
+          "a cleared model clears the provider with it)"
         );
       }
       const sub = ["set-model"];
       if (anbieter !== undefined) sub.push(opt("provider", anbieter));
       sub.push("--", id);
-      if (modell !== undefined) sub.push(modell);
+      if (!clears) sub.push(modellRaw);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       if (!res.ok) return hermesError(res);
-      return okText(res, modell === undefined || modell === "none"
+      return okText(res, clears
         ? `ok: cleared the model override on ${id} (the worker uses its profile default)`
-        : `ok: set the model override on ${id} to ${modell} (applies on the next dispatch)`);
+        : `ok: set the model override on ${id} to ${modellRaw} (applies on the next dispatch)`);
     },
 
     async kanban_set_status(args) {

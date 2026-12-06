@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 
-import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, LIST_SORTS, WORKSPACE_KINDS, BULK_IDS_MAX, TENANT_MAX, LOG_LINES_DEFAULT, LOG_LINES_MAX, PRIORITY_MIN, PRIORITY_MAX, SKILLS_MAX, RETRIES_MAX, GOAL_TURNS_MAX, DURATION_RE, MODEL_RE, CONTRACT_RE, BRANCH_MAX, KEY_MAX } from "./validate.js";
+import { ValidationError, PROFILE_RE, ID_RE, SESSION_ID_RE, SET_STATUSES, LIST_STATUSES, LIST_SORTS, WORKSPACE_KINDS, BULK_IDS_MAX, TENANT_MAX, LOG_LINES_DEFAULT, LOG_LINES_MAX, PRIORITY_MIN, PRIORITY_MAX, SKILLS_MAX, RETRIES_MIN, RETRIES_MAX, GOAL_TURNS_MAX, DURATION_RE, MODEL_RE, CONTRACT_RE, BRANCH_MAX, KEY_MAX } from "./validate.js";
 
 const profileSchema = z
   .string()
@@ -73,7 +73,7 @@ export const TOOL_DEFS = [
   {
     name: "kanban_create",
     description:
-      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach; all park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released via kanban_set_status ready or kanban_unblock; 'scheduled' creates the card blocked and then parks it with hermes schedule (optional grund becomes hermes' reason comment), and kanban_unblock releases it again; a 'triage' card (--triage) is released by kanban_specify or kanban_decompose. Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required. The remaining hermes dispatch options are exposed one by one: prioritaet, skills, max_laufzeit (seconds or 90s/30m/2h/1d), max_wiederholungen, modell/anbieter (anbieter only with modell), abschlussvertrag (local-only, OWNER/REPO or exact GitHub PR URL), ziel with optional ziel_max_runden, projekt, branch, mandant and idempotenz_schluessel.",
+      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach; all park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released via kanban_set_status ready or kanban_unblock; 'scheduled' creates the card blocked and then parks it with hermes schedule (optional grund becomes hermes' reason comment), and kanban_unblock releases it again; a 'triage' card (--triage) is released by kanban_specify or kanban_decompose. Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required. The remaining hermes dispatch options are exposed one by one: prioritaet, skills, max_laufzeit (whole seconds or 90s/30m/2h/1d — a fraction needs a unit and must still reach a whole second), max_wiederholungen (1 or more), modell/anbieter (anbieter only with modell), abschlussvertrag (local-only, OWNER/REPO or exact GitHub PR URL), ziel with optional ziel_max_runden, projekt, branch, mandant and idempotenz_schluessel.",
     shape: {
       board: boardSchema,
       profil: profileSchema,
@@ -94,10 +94,10 @@ export const TOOL_DEFS = [
         .describe(`skill names force-loaded into the worker, max ${SKILLS_MAX} (repeatable hermes --skill)`),
       max_laufzeit: z.union([
         z.number().int().min(1).describe("whole seconds"),
-        z.string().regex(DURATION_RE).describe("duration like 90s, 30m, 2h, 1d")
-      ]).optional().describe("per-task runtime cap (hermes --max-runtime); the worker is SIGTERM'd past it"),
-      max_wiederholungen: z.number().int().min(0).max(RETRIES_MAX).optional()
-        .describe("failure limit before the card auto-blocks (hermes --max-retries)"),
+        z.string().regex(DURATION_RE).describe("duration like 90s, 30m, 2h, 1d; a fraction needs the unit (1.5h)")
+      ]).optional().describe("per-task runtime cap (hermes --max-runtime); the worker is SIGTERM'd past it, so the cap hermes stores must be at least 1 second"),
+      max_wiederholungen: z.number().int().min(RETRIES_MIN).max(RETRIES_MAX).optional()
+        .describe("failure limit before the card auto-blocks (hermes --max-retries; 1 blocks on the first failure)"),
       modell: z.string().regex(MODEL_RE).optional()
         .describe("model override for dispatched workers (hermes --model)"),
       anbieter: z.string().regex(MODEL_RE).optional()
@@ -164,10 +164,10 @@ export const TOOL_DEFS = [
   {
     name: "kanban_set_model",
     description:
-      "Set or clear a card's model/provider override (hermes set-model); the change takes effect on the NEXT dispatch, a running worker is unaffected. Omit modell to clear the override (the worker falls back to its profile default); the literal 'none' clears as well, mirroring hermes' clear words. anbieter is only accepted together with modell — hermes refuses a provider without a model.",
+      "Set or clear a card's model/provider override (hermes set-model); the change takes effect on the NEXT dispatch, a running worker is unaffected. Omit modell to clear the override (the worker falls back to its profile default); the clear words 'none' and 'null' — in any case — clear it too and are never stored as a model name. anbieter is only accepted together with a real modell: hermes refuses a provider without a model and clears the provider along with the model.",
     shape: { profil: profileSchema, board: boardSchema, id: idSchema,
       modell: z.string().regex(MODEL_RE).optional()
-        .describe("model id the workers of this card use (omit or 'none' to clear)"),
+        .describe("model id the workers of this card use; omit it (or pass the clear word 'none'/'null') to clear the override"),
       anbieter: z.string().regex(MODEL_RE).optional()
         .describe("provider the modell belongs to; only together with modell")
     }
@@ -277,7 +277,7 @@ export const TOOL_DEFS = [
   {
     name: "kanban_boards",
     description:
-      "List the kanban boards in the profile's Hermes home with per-status task counts and which one is current (hermes kanban boards list --json). Listing only — switching, creating, deleting or renaming boards is deliberately not exposed by this server; archived boards are hidden (hermes' --all is not used).",
+      "List the kanban boards in the profile's Hermes home with per-status task counts and which one is current (hermes kanban boards list --json). Listing only — switching, creating, deleting or renaming boards is deliberately not exposed by this server; archived boards are hidden (hermes' --all is not used). Note: hermes answers 'boards' before applying the global --board scope, so this listing always covers every board and the board parameter changes nothing here.",
     shape: { board: boardSchema, profil: profileSchema }
   },
   {

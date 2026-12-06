@@ -83,12 +83,16 @@ export function assertSkills(value, label = "skills") {
   return value;
 }
 
-// Per-task runtime cap: seconds (300) or a duration (90s, 30m, 2h, 1d) — the
-// accepted forms of hermes' _parse_duration. A plain integer (the natural JSON
-// number) is accepted as seconds too. The parsed value must be positive: a cap
-// of 0 would SIGTERM the worker the moment it starts. Returns the string form
-// that goes into argv.
-export const DURATION_RE = /^[0-9]+(\.[0-9]+)?[smhd]?$/;
+// Per-task runtime cap, in the two forms hermes' _parse_duration really
+// accepts, and no wider. A bare value must be a WHOLE number — hermes parses it
+// with `int(s)` and answers "malformed duration" for `1.5` — while a suffixed
+// value may be fractional, because hermes computes `int(n * unit)` and so
+// floors to whole seconds. That floor is the value the dispatcher stores and
+// enforces (`elapsed >= limit` → SIGTERM), so it must reach at least 1:
+// `0.5s` would store a 0-second cap and kill the worker on the next dispatcher
+// tick, which is exactly what this rule exists to prevent. Returns the string
+// form that goes into argv.
+export const DURATION_RE = /^(?:[0-9]+|[0-9]+(?:\.[0-9]+)?[smhd])$/;
 const DURATION_UNITS = { s: 1, m: 60, h: 3600, d: 86400 };
 
 export function assertDuration(value, label = "max_laufzeit") {
@@ -99,16 +103,26 @@ export function assertDuration(value, label = "max_laufzeit") {
     return String(value);
   }
   if (typeof value !== "string" || !DURATION_RE.test(value)) {
-    fail(`${label} must be seconds (300) or a duration like 90s, 30m, 2h, 1d`);
+    fail(
+      `${label} must be whole seconds (300) or a duration like 90s, 30m, 2h, 1d — a fraction needs a unit (1.5h)`
+    );
   }
-  const unit = DURATION_UNITS[value.slice(-1)] ?? 1; // bare digits: no suffix
-  if (!(parseFloat(value) * unit > 0)) fail(`${label} must be greater than 0`);
+  const unit = DURATION_UNITS[value.slice(-1)] ?? 1; // bare digits: no suffix, always whole
+  const seconds = Math.floor(parseFloat(value) * unit);
+  if (seconds < 1) {
+    fail(
+      `${label} '${value}' stores a ${seconds}-second cap (hermes rounds it down to whole seconds); the cap must be at least 1s`
+    );
+  }
   return value;
 }
 
 // Circuit-breaker override (--max-retries) and goal-loop turn budget
-// (--goal-max-turns): plain ints; the caps keep them within sane dispatch
-// config, hermes itself sets no upper bound.
+// (--goal-max-turns): plain ints. Hermes refuses --max-retries below 1 itself
+// ("--max-retries must be >= 1 (got 0); use 1 to trip on the first failure"),
+// so 0 is refused here rather than spawning a child that exits 2. The caps keep
+// both within sane dispatch config; hermes itself sets no upper bound.
+export const RETRIES_MIN = 1;
 export const RETRIES_MAX = 1000;
 export const GOAL_TURNS_MAX = 1000;
 
@@ -123,6 +137,18 @@ export function assertModelName(value, label) {
     fail(`${label} must match ^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,199}$ (no spaces, never starting with '-')`);
   }
   return value;
+}
+
+// Hermes clears a card's model override when the model positional is one of
+// these, case-insensitively (kanban.py _cmd_set_model). The wrapper accepts
+// 'none' and 'null' the same way and never stores them as a model name. Two of
+// hermes' clear words are deliberately NOT accepted here: the empty string
+// reads as an unfinished argument, and a bare '-' is never a valid value for
+// this server — omitting modell is the documented way to clear.
+const MODEL_CLEAR_WORDS = new Set(["none", "null"]);
+
+export function isModelClearWord(value) {
+  return typeof value === "string" && MODEL_CLEAR_WORDS.has(value.trim().toLowerCase());
 }
 
 // Completion contract: exactly the three forms hermes' own validator accepts

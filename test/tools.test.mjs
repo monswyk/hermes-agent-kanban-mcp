@@ -1054,7 +1054,7 @@ test("kanban_create dispatch options map to the exact hermes flags", async () =>
   const res = await echo.kanban_create({
     profil: "alpha", titel: "Full card", beschreibung: "body text",
     prioritaet: 7, skills: ["translation", "github"], max_laufzeit: "2h",
-    max_wiederholungen: 0, modell: "openrouter/qwen/qwen3-235b", anbieter: "openrouter",
+    max_wiederholungen: 1, modell: "openrouter/qwen/qwen3-235b", anbieter: "openrouter",
     abschlussvertrag: "acme/repo", ziel: true, ziel_max_runden: 5,
     projekt: "proj-1", branch: "wt/t6-wire", mandant: "acme", idempotenz_schluessel: "sync-1"
   });
@@ -1062,7 +1062,7 @@ test("kanban_create dispatch options map to the exact hermes flags", async () =>
     "-p", "alpha", "kanban", "create",
     "--body=body text",
     "--priority=7", "--tenant=acme", "--project=proj-1", "--branch=wt/t6-wire",
-    "--idempotency-key=sync-1", "--max-runtime=2h", "--max-retries=0",
+    "--idempotency-key=sync-1", "--max-runtime=2h", "--max-retries=1",
     "--skill=translation", "--skill=github",
     "--model=openrouter/qwen/qwen3-235b", "--provider=openrouter",
     "--completion-contract=acme/repo",
@@ -1092,6 +1092,11 @@ test("kanban_create refuses inconsistent dispatch combinations", async () => {
     /ziel_max_runden is only used with ziel=true/);
   await assert.rejects(() => tools.kanban_create({ ...base, max_laufzeit: "1w" }), ValidationError);
   await assert.rejects(() => tools.kanban_create({ ...base, max_laufzeit: -5 }), ValidationError);
+  // 0.5s floors to a 0-second cap (SIGTERM on the next tick); bare 1.5 is
+  // malformed for the CLI, which parses a bare value with int().
+  await assert.rejects(() => tools.kanban_create({ ...base, max_laufzeit: "0.5s" }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, max_laufzeit: "1.5" }), ValidationError);
+  await assert.rejects(() => tools.kanban_create({ ...base, max_wiederholungen: 0 }), ValidationError);
   await assert.rejects(() => tools.kanban_create({ ...base, abschlussvertrag: "https://gitlab.com/a/b/pull/1" }), ValidationError);
   await assert.rejects(() => tools.kanban_create({ ...base, branch: "release..2" }), ValidationError);
   await assert.rejects(() => tools.kanban_create({ ...base, skills: ["ok", "-x"] }), ValidationError);
@@ -1142,11 +1147,20 @@ test("kanban_set_model sets, provider-qualifies, clears; anbieter needs modell",
   // Omitting modell is the hermes way to CLEAR the override (no model token).
   const cleared = await echo.kanban_set_model({ profil: "alpha", id: "t_1" });
   assert.deepEqual(argvOfToolResult(cleared, "kanban_set_model"), ["-p", "alpha", "kanban", "set-model", "--", "t_1"]);
-  const clearWord = await echo.kanban_set_model({ profil: "alpha", id: "t_1", modell: "none" });
-  assert.deepEqual(argvOfToolResult(clearWord, "kanban_set_model"), ["-p", "alpha", "kanban", "set-model", "--", "t_1", "none"]);
+  // Hermes' clear words (none/null, any case) normalize to the same argv:
+  // never carried as a model token, so a clear word is never stored as a model.
+  for (const word of ["none", "None", "NONE", "null", "NULL"]) {
+    const clearWord = await echo.kanban_set_model({ profil: "alpha", id: "t_1", modell: word });
+    assert.deepEqual(argvOfToolResult(clearWord, "kanban_set_model"),
+      ["-p", "alpha", "kanban", "set-model", "--", "t_1"],
+      `clear word ${word} must emit no model token`);
+  }
 
   const tools = buildTools(cfg("fail"));
   await assert.rejects(() => tools.kanban_set_model({ profil: "alpha", id: "t_1", anbieter: "openrouter" }),
+    /anbieter requires modell/);
+  // A clear word is not a model: provider + clear word is the provider-only case.
+  await assert.rejects(() => tools.kanban_set_model({ profil: "alpha", id: "t_1", modell: "none", anbieter: "openrouter" }),
     /anbieter requires modell/);
   await assert.rejects(() => tools.kanban_set_model({ profil: "alpha", id: "t_1", modell: "-x" }), ValidationError);
 
@@ -1157,4 +1171,7 @@ test("kanban_set_model sets, provider-qualifies, clears; anbieter needs modell",
   const empty = buildTools(cfg("empty"));
   const fb = await empty.kanban_set_model({ profil: "alpha", id: "t_1", modell: "gpt-5" });
   assert.match(fb.text, /^ok: set the model override on t_1/);
+  // A clear word reports a clear, never "set the model … to null".
+  const clearedFb = await empty.kanban_set_model({ profil: "alpha", id: "t_1", modell: "None" });
+  assert.match(clearedFb.text, /^ok: cleared the model override on t_1/);
 });
