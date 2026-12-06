@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.2.0 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. session_read tolerates camelCase argument names (sessionId/letzteN) for clients that rewrite them. 28 tools, 136 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.2.0 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. session_read tolerates camelCase argument names (sessionId/letzteN) for clients that rewrite them. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 136 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.2.0 — Round-2 corrections: duration floor, retry floor, model clear words, README board truth
+
+- What: validate.js `assertDuration` admits only the two forms hermes parses correctly — a bare whole number (the CLI parses bare values with `int()`, so `1.5` is malformed to it) and a suffixed duration whose value, after hermes' `int(n * unit)` floor, reaches at least 1 second (`0.5s` would store a 0-second cap and SIGTERM the worker on the next dispatcher tick); new `RETRIES_MIN = 1` mirrors hermes' own refusal of `--max-retries=0`; new `isModelClearWord` normalizes `none`/`null` (any case) in kanban_set_model to an omitted model — argv carries no model token and the answer reports a clear, never a stored model named `null`, and a clear word no longer counts as a model next to `anbieter`. README: board resolution rewritten for what childEnv actually does (only PATH/HOME/HERMES_HOME forwarded, so a server-side HERMES_KANBAN_BOARD is ignored and `board` is the only way off the current board), `max_laufzeit`/`max_wiederholungen` rows and the dispatch-options paragraph tightened to the new rules, kanban_set_model clear-word note, kanban_boards gains the caveat that hermes answers `boards` before applying the scope.
+- Why: review round 1 (findings 2–5) — the old duration rule admitted caps hermes turns into a 0-second SIGTERM and a form the CLI rejects, RETRIES=0 spawned a child hermes exits 2 on, `modell: "null"` was reported as a stored model, and README §board contradicted the server's own environment table.
+- Key files: src/validate.js, src/tools.js, src/tool-defs.js, README.md, test/validate.test.mjs, test/tools.test.mjs.
+- Tests: 136 (previously 136; two stale expectations corrected, clear-word and duration branches covered).
 
 ### v0.2.0 — session_read camelCase aliases; kanban_list profile scoping documented
 
