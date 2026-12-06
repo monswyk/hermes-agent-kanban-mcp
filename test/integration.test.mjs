@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { stageStubs, stubBin, makeHermesRoot, addProfile } from "./helpers.mjs";
+import { stageStubs, stubBin, makeHermesRoot, addProfile, makeStore } from "./helpers.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverEntry = path.join(repoRoot, "src", "index.js");
@@ -349,6 +349,73 @@ test("kanban_set_model over the wire: set, clear, and provider-only refusal", as
     });
     assert.equal(providerOnly.isError, true);
     assert.match(providerOnly.content[0].text, /anbieter requires modell/);
+  } finally {
+    await client.close();
+  }
+});
+
+// --- Wire regression: session_read with a valid session_id over the registered
+// tool schema (card t_6763e7b7). Some MCP clients rewrite snake_case argument
+// names to camelCase before sending; the canonical spelling must keep working
+// and the camelCase spelling must no longer lose the session id. ---
+
+const WIRE_SESSION_ID = "local-" + "0123456789abcdef".repeat(4); // 70 chars, like real ids
+
+async function connectWithSessionStore() {
+  const root = makeStore("alpha", {
+    sessions: [{ id: WIRE_SESSION_ID, source: "local", started_at: 1500, last_activity_at: 3000, message_count: 10 }],
+    messages: Array.from({ length: 10 }, (_, i) => ({
+      session_id: WIRE_SESSION_ID,
+      role: i % 2 ? "assistant" : "user",
+      content: `wire message ${i + 1}`,
+      timestamp: 1500 + i
+    }))
+  });
+  return connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
+}
+
+test("session_read over the wire returns the last n messages for a valid session_id", async () => {
+  const client = await connectWithSessionStore();
+  try {
+    const res = await client.callTool({
+      name: "session_read",
+      arguments: { profil: "alpha", session_id: WIRE_SESSION_ID, letzte_n: 8 }
+    });
+    assert.notEqual(res.isError, true);
+    const data = JSON.parse(res.content[0].text);
+    assert.equal(data.session_id, WIRE_SESSION_ID);
+    assert.equal(data.messages.length, 8);
+    assert.equal(data.messages[0].text, "wire message 3");
+    assert.equal(data.messages[7].text, "wire message 10");
+  } finally {
+    await client.close();
+  }
+});
+
+test("session_read over the wire accepts the camelCase alias payload", async () => {
+  const client = await connectWithSessionStore();
+  try {
+    const res = await client.callTool({
+      name: "session_read",
+      arguments: { profil: "alpha", sessionId: WIRE_SESSION_ID, letzteN: 8 }
+    });
+    assert.notEqual(res.isError, true);
+    const data = JSON.parse(res.content[0].text);
+    assert.equal(data.session_id, WIRE_SESSION_ID);
+    assert.equal(data.messages.length, 8);
+  } finally {
+    await client.close();
+  }
+});
+
+test("session_read without any session id spelling still fails on session_id", async () => {
+  const client = await connectWithSessionStore();
+  try {
+    // Before the alias keys existed this call failed with the SDK's -32602
+    // naming session_id; the handler-side rule must keep naming it.
+    const res = await client.callTool({ name: "session_read", arguments: { profil: "alpha" } });
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /session_id/);
   } finally {
     await client.close();
   }

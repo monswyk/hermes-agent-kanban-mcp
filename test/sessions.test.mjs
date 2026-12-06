@@ -136,3 +136,55 @@ test("'default' sessions are read from <root>/state.db", async () => {
   assert.equal(read.ok, true);
   assert.deepEqual(read.data.messages.map((m) => m.text), ["root line"]);
 });
+
+// Field report: some MCP clients rewrite snake_case argument names to camelCase
+// before sending, so session_id arrives as sessionId and is lost. The handler
+// accepts both spellings; the canonical one stays authoritative.
+
+test("session_read accepts the camelCase aliases sessionId and letzteN", async () => {
+  const { cfg } = fixtureCfg();
+  const tools = buildTools(cfg);
+  const res = await tools.session_read({ profil: "alpha", sessionId: "s_new", letzteN: 2 });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.messages.map((m) => m.text), ["m5", ""]);
+  assert.equal(res.data.session_id, "s_new");
+});
+
+test("session_read: equal canonical and alias spellings agree", async () => {
+  const { cfg } = fixtureCfg();
+  const tools = buildTools(cfg);
+  const res = await tools.session_read({ profil: "alpha", session_id: "s_new", sessionId: "s_new", letzte_n: 1, letzteN: 1 });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.messages.map((m) => m.text), [""]);
+});
+
+test("session_read: conflicting spellings are refused instead of guessed", async () => {
+  const { cfg } = fixtureCfg();
+  const tools = buildTools(cfg);
+  await assert.rejects(
+    () => tools.session_read({ profil: "alpha", session_id: "s_new", sessionId: "s_old" }),
+    /session_id and sessionId disagree/
+  );
+  await assert.rejects(
+    () => tools.session_read({ profil: "alpha", session_id: "s_new", letzte_n: 2, letzteN: 3 }),
+    /letzte_n and letzteN disagree/
+  );
+});
+
+test("session_read: a malformed alias still trips the id pattern", async () => {
+  const { cfg } = fixtureCfg();
+  const tools = buildTools(cfg);
+  await assert.rejects(
+    () => tools.session_read({ profil: "alpha", sessionId: "../etc/passwd" }),
+    /must match/
+  );
+});
+
+test("session_read with no spelling at all still names session_id", async () => {
+  const { cfg } = fixtureCfg();
+  const tools = buildTools(cfg);
+  await assert.rejects(
+    () => tools.session_read({ profil: "alpha" }),
+    /session_id must match/
+  );
+});

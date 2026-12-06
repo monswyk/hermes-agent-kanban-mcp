@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.2.0 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. 28 tools, 126 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.2.0 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. session_read tolerates camelCase argument names (sessionId/letzteN) for clients that rewrite them. 28 tools, 136 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.2.0 — session_read camelCase aliases; kanban_list profile scoping documented
+
+- What: session_read's registered schema gained optional `sessionId`/`letzteN` aliases and `session_id` became schema-optional (handler-required via new validate.js resolveSessionId/resolveLastN over pickSpelling — canonical wins, disagreeing spellings refuse); five unit tests in sessions.test.mjs and three wire tests in integration.test.mjs (exact repro payload through the published schema, alias payload, no-spelling error). README: session_read alias rows, Argument names rewrite note, Troubleshooting -32602 entry, and an explicit kanban_list paragraph that `profil` is not a card filter (shared board; filter via zugewiesen_an/mandant/status/kompakt — the assignee filter shipped with hkm 4/5, `--assignee`).
+- Why: a field report saw `-32602 … received undefined at session_id` twice although the id was sent; reproduction showed the payload works over the published schema and only breaks when a client camelCase-rewrites argument names, so the server now tolerates both spellings instead of losing the id.
+- Key files: src/tool-defs.js, src/validate.js, src/tools.js, README.md, CHANGELOG.md, test/sessions.test.mjs, test/integration.test.mjs.
+- Tests: 136 (previously 128).
 
 ### v0.2.0 — Documentation completion, docs-consistency test, version 0.2.0
 

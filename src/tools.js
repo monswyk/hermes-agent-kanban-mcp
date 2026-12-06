@@ -5,7 +5,8 @@ import { statSync } from "node:fs";
 import {
   assertProfile,
   assertId,
-  assertSessionId,
+  resolveSessionId,
+  resolveLastN,
   assertStatus,
   assertChoice,
   assertWorkspacePath,
@@ -712,9 +713,9 @@ export function buildTools(cfg) {
 
     async session_read(args) {
       const profile = checkProfile(cfg, args.profil);
-      const sessionId = assertSessionId(args.session_id);
+      const sessionId = resolveSessionId(args);
       try {
-        return { ok: true, data: readSession(cfg, profile, sessionId, args.letzte_n) };
+        return { ok: true, data: readSession(cfg, profile, sessionId, resolveLastN(args)) };
       } catch (err) {
         if (err instanceof ValidationError) throw err;
         return { ok: false, error: String(err.message ?? err) };

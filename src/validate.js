@@ -245,6 +245,26 @@ export function assertSessionId(value) {
   return value;
 }
 
+// Some MCP clients rewrite snake_case argument names to camelCase before
+// sending; the rewritten key then arrives instead of the canonical one.
+// The underscore spelling stays authoritative, the camelCase spelling is
+// accepted as an alias, and two spellings that disagree are refused instead
+// of guessed. (Card t_6763e7b7: session_id lost as sessionId -> -32602.)
+function pickSpelling(canonical, alias, canonicalName, aliasName) {
+  if (canonical !== undefined && alias !== undefined && canonical !== alias) {
+    fail(`${canonicalName} and ${aliasName} disagree; send one spelling only`);
+  }
+  return canonical !== undefined ? canonical : alias;
+}
+
+export function resolveSessionId(args) {
+  return assertSessionId(pickSpelling(args.session_id, args.sessionId, "session_id", "sessionId"));
+}
+
+export function resolveLastN(args) {
+  return pickSpelling(args.letzte_n, args.letzteN, "letzte_n", "letzteN");
+}
+
 export function assertStatus(value, allowed = SET_STATUSES) {
   return assertChoice(value, allowed, "status");
 }

@@ -88,6 +88,12 @@ lives in [docs/development.md](docs/development.md) (older entries in
   for it, the card is created blocked and immediately parked with
   `hermes kanban schedule`; the new optional `grund` is that schedule reason. A
   failing second step reports the card id and that it exists as `blocked`.
+- `session_read` also accepts its arguments under the camelCase spellings
+  `sessionId` and `letzteN`. Some MCP clients rewrite underscore argument
+  names to camelCase before sending, which surfaced as
+  `-32602 … received undefined at session_id` although the session id was
+  sent. The underscore spelling stays canonical and wins when both are
+  present; two spellings that disagree are refused, not guessed.
 
 ### Changed
 
@@ -96,6 +102,13 @@ lives in [docs/development.md](docs/development.md) (older entries in
   errors now use zod v4 wording (e.g. "Invalid option: expected one of ..."
   instead of "Invalid enum value. ..."); the rejection decision, the -32602
   error code and the advertised tool list are unchanged.
+
+### Fixed
+
+- The README now states explicitly that `profil` in `kanban_list` is not a
+  card filter: every profile reads the same board, so the result contains the
+  cards of all profiles; `zugewiesen_an`, `mandant`, `status` and `kompakt`
+  narrow the set (the assignee filter itself shipped earlier in this series).
 
 ## 0.1.0 - 2026-11-29
 

@@ -93,6 +93,7 @@ Global argument `board`: every kanban tool additionally takes the optional board
 
 Hermes command: `hermes -p <profile> kanban list [--status=…] [--assignee=…] [--tenant=…] [--archived] [--sort=…] --json`.
 Returns: JSON array of task objects. The full rows contain complete card bodies and get very large on a busy board — for an overview pass `kompakt: true`, which returns per card only `id`, `title`, `status`, `assignee`, `priority`, `created_at`, `started_at` and `completed_at` (keys hermes omits stay absent). Use `kanban_get` for the details of one card.
+`profil` is not a card filter: it selects which hermes answers, and every profile reads the same board (Hermes keeps boards in the shared Hermes root, see Limitations), so the result contains the cards of all profiles. Narrow the set with `zugewiesen_an`, `mandant`, `status` or `archiviert`, and keep output small with `kompakt: true`.
 
 ```json
 { "profil": "default", "zugewiesen_an": "researcher-a", "kompakt": true }
@@ -552,8 +553,12 @@ Returns: JSON array of `{id, source, started_at, last_activity_at, first_task_li
 | Argument     | Type    | Required | Limits                                                                   |
 | ------------ | ------- | -------- | ------------------------------------------------------------------------ |
 | `profil`     | string  | yes      | as above, must exist                                                     |
-| `session_id` | string  | yes      | `^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$` (real ids are longer than task ids) |
+| `session_id` | string  | yes¹     | `^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$` (real ids are longer than task ids) |
+| `sessionId`  | string  | no¹      | alias for `session_id` (camelCase spelling)                              |
 | `letzte_n`   | integer | no       | default 5, range 1–100                                                   |
+| `letzteN`    | integer | no       | alias for `letzte_n` (camelCase spelling)                                |
+
+¹ One of the two `session_id` spellings is required. The underscore spelling is canonical and wins when both are present; two spellings that disagree are refused, not guessed. The camelCase aliases exist because some MCP clients rewrite underscore argument names to camelCase before sending, which used to surface as `-32602 … received undefined at session_id`.
 
 No hermes call: read-only query of the same store.
 Returns: `{session_id, messages}` with each message as `{role, text, time}`; each `text` is truncated at 20000 characters with a `[truncated]` marker appended when cut.
@@ -607,6 +612,8 @@ The argument names of this server are German and must be passed exactly as writt
 | `pfad`           | path                                                                          |
 
 All other arguments (`id`, `status`, `text`, `session_id`, `limit`, `heartbeats`) are English already.
+
+Some MCP clients rewrite underscore argument names to camelCase before sending (`session_id` → `sessionId`, `letzte_n` → `letzteN`); the rewritten names then arrive instead of the documented ones. `session_read` accepts both spellings (see its section); every other tool takes the canonical name only, so a rewritten call fails with `invalid argument: …` or `-32602 … received undefined at <name>` — configure the client to pass argument names unchanged.
 
 ## Security model
 
@@ -681,6 +688,7 @@ Optionally, one SSH key can serve several servers: in `authorized_keys`, restric
 
 - **`invalid argument: unknown profile '<name>'`** — the name is well-formed but no such profile exists in the Hermes home right now. Call `profiles_list` to see what does exist, or set `HKM_HERMES_HOME` if the root was auto-detected wrongly.
 - **`invalid argument: …`** — a validation rule rejected the call (pattern, length cap, status list). The message names the offending rule, e.g. `titel exceeds 200 characters`.
+- **`MCP error -32602: Input validation error: … received undefined at session_id`** (or another underscore argument) — the client renamed the argument to camelCase before sending; the server never saw the documented name. `session_read` also accepts `sessionId`/`letzteN`; for other tools, stop the client from rewriting argument names.
 - **`hermes timeout: hermes timed out after <N> ms`** — the hermes invocation exceeded `HKM_TIMEOUT_MS`; raise it if the operation is legitimately slow.
 - **`hermes spawn: could not start hermes binary: <bin>`** — `HKM_HERMES_BIN` points at a missing binary, or a bare name is not on the child's `PATH`. The child receives only `PATH`, `HOME` (and optionally `HERMES_HOME`).
 - **`hermes failed: …`** — hermes exited non-zero; the message carries its sanitized stderr.

@@ -289,11 +289,17 @@ export const TOOL_DEFS = [
   {
     name: "session_read",
     description:
-      "Read the last messages of one session (role, text, time). Default 5; each message truncated at 20000 characters.",
+      "Read the last messages of one session (role, text, time). Default 5; each message truncated at 20000 characters. " +
+      "Required: session_id (camelCase alias sessionId accepted for clients that rewrite argument names).",
     shape: {
       profil: profileSchema,
-      session_id: z.string().regex(SESSION_ID_RE),
-      letzte_n: z.number().int().min(1).max(100).optional()
+      // Optional at schema level only so a camelCase-only payload is not
+      // rejected before the resolver runs; the handler still requires one
+      // spelling and names session_id when neither is present.
+      session_id: z.string().regex(SESSION_ID_RE).optional().describe("canonical spelling (session_id); required in effect"),
+      sessionId: z.string().regex(SESSION_ID_RE).optional().describe("alias for session_id (camelCase spelling)"),
+      letzte_n: z.number().int().min(1).max(100).optional(),
+      letzteN: z.number().int().min(1).max(100).optional().describe("alias for letzte_n (camelCase spelling)")
     }
   },
   {
