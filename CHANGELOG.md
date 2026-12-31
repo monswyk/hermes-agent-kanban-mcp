@@ -10,6 +10,8 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-31
+
 ### Added
 
 - The remaining card options went public and one argument became global.

@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.1.x   | yes       |
+| 0.2.x   | yes       |
 
 Only the latest minor line is maintained; fix releases land on `main` and are
 listed in [CHANGELOG.md](CHANGELOG.md).
