@@ -10,6 +10,11 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+### Fixed
+
+- `npm test` passes a glob instead of the bare `test/` directory, which Node 22
+  tried to load as a module (`Cannot find module`) without running any test.
+
 ## 0.2.0 - 2026-12-31
 
 ### Added
