@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.2.0 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. session_read tolerates camelCase argument names (sessionId/letzteN) for clients that rewrite them. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 136 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.2.1 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. session_read tolerates camelCase argument names (sessionId/letzteN) for clients that rewrite them. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 136 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.2.1 — npm test runs the suite via a glob
+
+- What: the `test` script in package.json is now `node --test "test/*.test.mjs"` instead of `node --test test/`; version 0.2.0 → 0.2.1 in package.json, package-lock.json root entries and src/index.js.
+- Why: Node 22 (seen on 22.24) tried to load the bare `test/` directory as a module and failed with `Cannot find module` before running a single test.
+- Key files: package.json, package-lock.json, src/index.js, CHANGELOG.md.
+- Tests: 136 (unchanged).
 
 ### v0.2.0 — Round-2 corrections: duration floor, retry floor, model clear words, README board truth
 

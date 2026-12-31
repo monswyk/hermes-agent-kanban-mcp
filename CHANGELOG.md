@@ -10,6 +10,8 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-31
+
 ### Fixed
 
 - `npm test` passes a glob instead of the bare `test/` directory, which Node 22
