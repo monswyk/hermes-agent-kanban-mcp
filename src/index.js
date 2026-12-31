@@ -33,7 +33,7 @@ function toResult(result) {
 }
 
 export function createServer(cfg) {
-  const server = new McpServer({ name: "hermes-agent-kanban-mcp", version: "0.3.0" });
+  const server = new McpServer({ name: "hermes-agent-kanban-mcp", version: "0.3.1" });
   const tools = buildTools(cfg);
   for (const def of TOOL_DEFS) {
     server.registerTool(

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.monswyk/hermes-agent-kanban-mcp",
+  "title": "Hermes Agent Kanban",
+  "description": "Manage Hermes Agent kanban boards and read session history from any MCP client.",
+  "repository": {
+    "url": "https://github.com/monswyk/hermes-agent-kanban-mcp",
+    "source": "github"
+  },
+  "version": "0.3.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@monswyk/hermes-agent-kanban-mcp",
+      "version": "0.3.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "HKM_HERMES_BIN",
+          "description": "Path to the hermes binary; a bare name must be resolvable in PATH.",
+          "default": "hermes"
+        },
+        {
+          "name": "HKM_HERMES_HOME",
+          "description": "Hermes home root. Auto-detected when unset (HERMES_HOME, then ~/.hermes)."
+        },
+        {
+          "name": "HKM_TIMEOUT_MS",
+          "description": "Timeout per hermes invocation in milliseconds (100 to 600000).",
+          "format": "number",
+          "default": "30000"
+        },
+        {
+          "name": "HKM_LLM_TIMEOUT_MS",
+          "description": "Timeout for kanban_specify and kanban_decompose in milliseconds (100 to 600000).",
+          "format": "number",
+          "default": "120000"
+        }
+      ]
+    }
+  ]
+}

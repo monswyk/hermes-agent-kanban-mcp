@@ -10,6 +10,17 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+## 0.3.1 - 2026-12-31
+
+### Added
+
+- First release on npm as `@monswyk/hermes-agent-kanban-mcp`: MCP clients can start the server with
+  `npx -y @monswyk/hermes-agent-kanban-mcp`, no clone needed.
+- `server.json` and `mcpName` for the official MCP Registry
+  (`io.github.monswyk/hermes-agent-kanban-mcp`).
+- A release workflow that creates the GitHub release and publishes to the MCP
+  Registry when a version tag is pushed.
+
 ## 0.3.0 - 2026-12-31
 
 ### Changed

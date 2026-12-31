@@ -65,3 +65,18 @@ test("every schema parameter of every tool appears in its README section", () =>
     assert.equal("board" in def.shape, def.name.startsWith("kanban_"), `${def.name}: board/boardless rule`);
   }
 });
+
+test("version and registry name agree in every place that states them", () => {
+  const read = (file) => fs.readFileSync(path.join(repoRoot, file), "utf8");
+  const pkg = JSON.parse(read("package.json"));
+  const lock = JSON.parse(read("package-lock.json"));
+  const server = JSON.parse(read("server.json"));
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[""].version, pkg.version);
+  assert.equal(server.version, pkg.version);
+  assert.equal(server.packages[0].version, pkg.version);
+  assert.ok(read("src/index.js").includes(`version: "${pkg.version}"`), "src/index.js states another version");
+  assert.equal(server.name, pkg.mcpName);
+  assert.equal(server.packages[0].identifier, pkg.name);
+  assert.ok(server.description.length <= 100, "the registry caps descriptions at 100 characters");
+});

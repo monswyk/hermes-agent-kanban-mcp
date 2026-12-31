@@ -2,9 +2,17 @@
 
 ## Current state
 
-v0.3.0 — all tool arguments carry English names; the German names of 0.1.x/0.2.x and camelCase spellings are still accepted and translated before validation (src/arg-aliases.js). kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 137 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.3.1 — all tool arguments carry English names; the German names of 0.1.x/0.2.x and camelCase spellings are still accepted and translated before validation (src/arg-aliases.js). kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 138 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.3.1 — npm package, MCP Registry metadata, release workflow
+
+- What: package.json carries `mcpName`; new server.json describes the npm package and its environment variables; new .github/workflows/release.yml creates the GitHub release from the changelog section and publishes server.json to the MCP Registry on every version tag; the README leads with npx. A new test keeps the version and the registry name equal in package.json, package-lock.json, server.json and src/index.js.
+- Why: users should find and start the server without cloning it. The registry step runs in Actions because the repository belongs to an organization and the interactive `mcp-publisher login github` grants personal namespaces only, while GitHub OIDC works without a stored secret.
+- Release order: push main, `npm publish`, then push the tag. The registry validates the published npm package, so the tag has to come last.
+- Key files: server.json, .github/workflows/release.yml, package.json, README.md, test/docs-consistency.test.mjs.
+- Tests: 138 (previously 137).
 
 ### v0.3.0 — English argument names, German names kept as deprecated aliases
 

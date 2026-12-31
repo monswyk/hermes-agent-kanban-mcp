@@ -30,6 +30,14 @@ Hermes' own MCP mode is the `mcp-serve` plugin (`hermes plugins install mcp-serv
 
 ## Installation
 
+No installation step is needed when the MCP client starts the server through `npx` (see [Client setup](#client-setup)):
+
+```bash
+npx -y @monswyk/hermes-agent-kanban-mcp
+```
+
+Or run it from a clone:
+
 ```bash
 git clone https://github.com/monswyk/hermes-agent-kanban-mcp.git
 cd hermes-agent-kanban-mcp
@@ -40,8 +48,8 @@ The only runtime dependencies are `@modelcontextprotocol/sdk` and `zod`.
 
 ## Quick start
 
-1. Clone and install as above; verify with `node --version` (>= 22.5).
-2. Point an MCP client at the server, for example Claude Desktop (see [Client setup](#client-setup)) or any stdio MCP launcher running `npm start`.
+1. Check `node --version` (>= 22.5) and `hermes --version`.
+2. Point an MCP client at the server, for example Claude Desktop (see [Client setup](#client-setup)) or any other client that launches stdio servers.
 3. Make the first call — `profiles_list` takes no arguments and returns the profiles that exist right now:
 
 ```json
@@ -651,8 +659,8 @@ If a call carries several spellings of the same argument, they must agree; a dis
 {
   "mcpServers": {
     "hermes-kanban": {
-      "command": "node",
-      "args": ["/absolute/path/to/hermes-agent-kanban-mcp/src/index.js"],
+      "command": "npx",
+      "args": ["-y", "@monswyk/hermes-agent-kanban-mcp"],
       "env": {
         "HKM_HERMES_BIN": "hermes"
       }
@@ -660,6 +668,8 @@ If a call carries several spellings of the same argument, they must agree; a dis
   }
 }
 ```
+
+To run from a clone instead, use `"command": "node"` with `"args": ["/absolute/path/to/hermes-agent-kanban-mcp/src/index.js"]`.
 
 If your Hermes home is not `~/.hermes`, add `"HKM_HERMES_HOME": "/path/to/hermes/home"`.
 
@@ -735,7 +745,7 @@ test/validate.test.mjs  each pattern, list and cap in isolation
 test/integration.test.mjs end-to-end MCP handshake over stdio
 ```
 
-Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **137 tests, 137 pass**. See [docs/development.md](docs/development.md) for the change log.
+Run the suite with `npm test` (`node --test`). Hermes is replaced by a stub binary wired in via `HKM_HERMES_BIN`: one source file (`test/fixtures/stub.mjs`) is copied to mode-specific names such as `stub-kanban.mjs`, and it picks its behaviour from its own file name — so no extra environment variables are needed, which matters because the child process only receives `PATH` and `HOME`. Profiles in tests are plain directories with an identity marker inside a temporary Hermes home. The current suite reports **138 tests, 138 pass**. See [docs/development.md](docs/development.md) for the change log.
 
 ## License
 
