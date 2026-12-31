@@ -2,9 +2,16 @@
 
 ## Current state
 
-v0.2.1 — the same server with the last public options shipped: kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. session_read tolerates camelCase argument names (sessionId/letzteN) for clients that rewrite them. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 136 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
+v0.3.0 — all tool arguments carry English names; the German names of 0.1.x/0.2.x and camelCase spellings are still accepted and translated before validation (src/arg-aliases.js). kanban_create carries all hermes dispatch options, kanban_edit can also set priority/result/summary/metadata, the new kanban_set_model manages the per-card model override and every kanban tool scopes to an optional board slug. Runtime caps, retry floors and model clear words now mirror exactly what hermes stores and enforces. 28 tools, 137 tests green; a consistency test keeps README and registered tools in agreement on every run. No profile allow-list at startup anymore — it was replaced by an existence check on every call.
 
 ## Entries
+
+### v0.3.0 — English argument names, German names kept as deprecated aliases
+
+- What: every German argument name was renamed to follow the hermes CLI flags and output keys (31 names, listed in DEPRECATED_NAMES). New src/arg-aliases.js translates deprecated and camelCase spellings to the canonical names on the incoming tools/call message; index.js installs it on the transport right after connect. Spellings that disagree are refused. The session_read-only alias keys and their resolvers in validate.js are gone, replaced by the general translation.
+- Why: the German names were a barrier for users outside the German-speaking area, and renaming gets more expensive with every published version. The translation sits in front of the SDK because the SDK strips unknown keys before a handler runs; publishing both spellings in the schemas instead would have doubled the tool list and made required arguments optional.
+- Key files: src/arg-aliases.js, src/tool-defs.js, src/tools.js, src/validate.js, src/index.js, README.md, test/arg-aliases.test.mjs.
+- Tests: 137 (previously 136).
 
 ### v0.2.1 — npm test runs the suite via a glob
 

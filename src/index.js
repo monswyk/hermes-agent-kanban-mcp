@@ -14,6 +14,7 @@ import { loadConfig } from "./config.js";
 import { buildTools } from "./tools.js";
 import { ValidationError } from "./validate.js";
 import { TOOL_DEFS } from "./tool-defs.js";
+import { acceptArgumentAliases } from "./arg-aliases.js";
 
 // A tools result carries either `data` or `text`; a content entry whose text is
 // undefined or empty makes MCP clients reject the whole call (-32602), so this
@@ -32,7 +33,7 @@ function toResult(result) {
 }
 
 export function createServer(cfg) {
-  const server = new McpServer({ name: "hermes-agent-kanban-mcp", version: "0.2.1" });
+  const server = new McpServer({ name: "hermes-agent-kanban-mcp", version: "0.3.0" });
   const tools = buildTools(cfg);
   for (const def of TOOL_DEFS) {
     server.registerTool(
@@ -62,7 +63,9 @@ async function main() {
     process.exit(1);
   }
   const server = createServer(cfg);
-  await server.connect(new StdioServerTransport());
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  acceptArgumentAliases(transport);
   console.error(
     `hermes-agent-kanban-mcp: serving on stdio (profile given per call, hermes bin: ${cfg.hermesBin})`
   );

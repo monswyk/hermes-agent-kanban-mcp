@@ -19,7 +19,7 @@ const idSchema = z.string().regex(ID_RE);
 // Free-text reason for subcommands that record one (schedule, promote, block,
 // unblock). Where a target takes no reason the handler rejects it instead of
 // silently dropping it.
-const grundSchema = z
+const reasonSchema = z
   .string()
   .min(1)
   .max(10000)
@@ -31,7 +31,7 @@ const assigneeSchema = z.string().regex(ID_RE).describe("assignee name (id patte
 // Additional task ids for subcommands whose --help shows a native bulk form
 // (--ids option or repeated positionals). The handler re-checks the cap and
 // duplicates and refuses this parameter where hermes takes only one id.
-const weitereIdsSchema = z
+const extraIdsSchema = z
   .array(idSchema)
   .max(BULK_IDS_MAX)
   .optional()
@@ -52,111 +52,111 @@ export const TOOL_DEFS = [
   {
     name: "kanban_list",
     description:
-      "List kanban cards of a Hermes profile. Optional filters: status, zugewiesen_an (assignee), mandant (tenant namespace), archiviert (include archived cards) and sortierung (sort order). For an overview pass kompakt=true: it returns only id, title, status, assignee, priority and the created/started/completed timestamps per card — the full rows contain complete card bodies and become very large on a busy board. Use kanban_get for the details of one card.",
+      "List kanban cards of a Hermes profile. Optional filters: status, assignee, tenant (tenant namespace), archived (include archived cards) and sort (sort order). For an overview pass compact=true: it returns only id, title, status, assignee, priority and the created/started/completed timestamps per card — the full rows contain complete card bodies and become very large on a busy board. Use kanban_get for the details of one card.",
     shape: {
       board: boardSchema,
-      profil: profileSchema,
+      profile: profileSchema,
       status: z.enum(LIST_STATUSES).optional(),
-      zugewiesen_an: assigneeSchema.optional(),
-      mandant: z.string().min(1).max(TENANT_MAX).describe("tenant namespace filter (hermes --tenant)").optional(),
-      archiviert: z.boolean().optional().describe("include archived cards (hermes --archived); false/absent shows only active cards"),
-      sortierung: z.enum(LIST_SORTS).optional().describe("sort order for the listing (hermes --sort choices)"),
-      kompakt: z.boolean().optional().describe("return one compact row per card without body/result and other detail (default false)")
+      assignee: assigneeSchema.optional(),
+      tenant: z.string().min(1).max(TENANT_MAX).describe("tenant namespace filter (hermes --tenant)").optional(),
+      archived: z.boolean().optional().describe("include archived cards (hermes --archived); false/absent shows only active cards"),
+      sort: z.enum(LIST_SORTS).optional().describe("sort order for the listing (hermes --sort choices)"),
+      compact: z.boolean().optional().describe("return one compact row per card without body/result and other detail (default false)")
     }
   },
   {
     name: "kanban_get",
     description:
       "Show one card with its comments, parents/children links and events. Heartbeat events are omitted by default; the answer then carries their count in 'heartbeats_omitted'. Pass heartbeats=true for the complete event list.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, heartbeats: z.boolean().optional() }
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, heartbeats: z.boolean().optional() }
   },
   {
     name: "kanban_create",
     description:
-      "Create a kanban card (title required; body, assignee and parents optional). Optional startstatus parks the new card out of the dispatcher's reach; all park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released via kanban_set_status ready or kanban_unblock; 'scheduled' creates the card blocked and then parks it with hermes schedule (optional grund becomes hermes' reason comment), and kanban_unblock releases it again; a 'triage' card (--triage) is released by kanban_specify or kanban_decompose. Optional arbeitsbereich scratch|worktree|dir selects the workspace kind; for 'dir' pfad (absolute, existing directory) is required. The remaining hermes dispatch options are exposed one by one: prioritaet, skills, max_laufzeit (whole seconds or 90s/30m/2h/1d — a fraction needs a unit and must still reach a whole second), max_wiederholungen (1 or more), modell/anbieter (anbieter only with modell), abschlussvertrag (local-only, OWNER/REPO or exact GitHub PR URL), ziel with optional ziel_max_runden, projekt, branch, mandant and idempotenz_schluessel.",
+      "Create a kanban card (title required; body, assignee and parents optional). Optional initial_status parks the new card out of the dispatcher's reach; all park options work together with an assignee. The release path depends on the option: 'blocked' (--initial-status=blocked) is released via kanban_set_status ready or kanban_unblock; 'scheduled' creates the card blocked and then parks it with hermes schedule (optional reason becomes hermes' reason comment), and kanban_unblock releases it again; a 'triage' card (--triage) is released by kanban_specify or kanban_decompose. Optional workspace scratch|worktree|dir selects the workspace kind; for 'dir' path (absolute, existing directory) is required. The remaining hermes dispatch options are exposed one by one: priority, skills, max_runtime (whole seconds or 90s/30m/2h/1d — a fraction needs a unit and must still reach a whole second), max_retries (1 or more), model/provider (provider only with model), completion_contract (local-only, OWNER/REPO or exact GitHub PR URL), goal with optional goal_max_turns, project, branch, tenant and idempotency_key.",
     shape: {
       board: boardSchema,
-      profil: profileSchema,
-      titel: z.string().min(1).max(200),
-      beschreibung: z.string().max(10000).optional(),
-      zugewiesen_an: assigneeSchema.optional(),
-      eltern: z.array(idSchema).optional(),
-      startstatus: z.enum(["triage", "blocked", "scheduled", "todo"]).optional()
+      profile: profileSchema,
+      title: z.string().min(1).max(200),
+      body: z.string().max(10000).optional(),
+      assignee: assigneeSchema.optional(),
+      parents: z.array(idSchema).optional(),
+      initial_status: z.enum(["triage", "blocked", "scheduled", "todo"]).optional()
         .describe("park the card instead of handing it to the dispatcher; 'todo' is rejected with guidance (hermes has no create flag for it)"),
-      grund: grundSchema,
-      arbeitsbereich: z.enum(WORKSPACE_KINDS).optional()
-        .describe("workspace kind: scratch (throwaway), worktree (git worktree), dir (an existing directory given in pfad)"),
-      pfad: z.string().min(1).max(4096).optional()
-        .describe("absolute path of an existing directory; only with arbeitsbereich 'dir'"),
-      prioritaet: z.number().int().min(PRIORITY_MIN).max(PRIORITY_MAX).optional()
+      reason: reasonSchema,
+      workspace: z.enum(WORKSPACE_KINDS).optional()
+        .describe("workspace kind: scratch (throwaway), worktree (git worktree), dir (an existing directory given in path)"),
+      path: z.string().min(1).max(4096).optional()
+        .describe("absolute path of an existing directory; only with workspace 'dir'"),
+      priority: z.number().int().min(PRIORITY_MIN).max(PRIORITY_MAX).optional()
         .describe("dispatch priority tiebreaker (hermes --priority; higher is picked sooner)"),
       skills: z.array(idSchema).max(SKILLS_MAX).optional()
         .describe(`skill names force-loaded into the worker, max ${SKILLS_MAX} (repeatable hermes --skill)`),
-      max_laufzeit: z.union([
+      max_runtime: z.union([
         z.number().int().min(1).describe("whole seconds"),
         z.string().regex(DURATION_RE).describe("duration like 90s, 30m, 2h, 1d; a fraction needs the unit (1.5h)")
       ]).optional().describe("per-task runtime cap (hermes --max-runtime); the worker is SIGTERM'd past it, so the cap hermes stores must be at least 1 second"),
-      max_wiederholungen: z.number().int().min(RETRIES_MIN).max(RETRIES_MAX).optional()
+      max_retries: z.number().int().min(RETRIES_MIN).max(RETRIES_MAX).optional()
         .describe("failure limit before the card auto-blocks (hermes --max-retries; 1 blocks on the first failure)"),
-      modell: z.string().regex(MODEL_RE).optional()
+      model: z.string().regex(MODEL_RE).optional()
         .describe("model override for dispatched workers (hermes --model)"),
-      anbieter: z.string().regex(MODEL_RE).optional()
-        .describe("provider of modell (hermes --provider; only together with modell)"),
-      abschlussvertrag: z.string().regex(CONTRACT_RE).optional()
+      provider: z.string().regex(MODEL_RE).optional()
+        .describe("provider of model (hermes --provider; only together with model)"),
+      completion_contract: z.string().regex(CONTRACT_RE).optional()
         .describe("acceptance contract: 'local-only', OWNER/REPO or an exact https://github.com/OWNER/REPO/pull/N URL (hermes --completion-contract)"),
-      ziel: z.boolean().optional()
+      goal: z.boolean().optional()
         .describe("run the worker in a goal loop until the judge agrees the card is done (hermes --goal)"),
-      ziel_max_runden: z.number().int().min(1).max(GOAL_TURNS_MAX).optional()
-        .describe("turn budget for the goal loop; only with ziel=true (hermes --goal-max-turns)"),
-      projekt: idSchema.optional()
+      goal_max_turns: z.number().int().min(1).max(GOAL_TURNS_MAX).optional()
+        .describe("turn budget for the goal loop; only with goal=true (hermes --goal-max-turns)"),
+      project: idSchema.optional()
         .describe("link the card to a project id (hermes --project; worktrees branch deterministically)"),
       branch: z.string().min(1).max(BRANCH_MAX).optional()
         .describe("branch name for worktree tasks (hermes --branch; validated as a safe git ref)"),
-      mandant: z.string().min(1).max(TENANT_MAX).optional()
+      tenant: z.string().min(1).max(TENANT_MAX).optional()
         .describe("tenant namespace for the card (hermes --tenant)"),
-      idempotenz_schluessel: z.string().min(1).max(KEY_MAX).optional()
+      idempotency_key: z.string().min(1).max(KEY_MAX).optional()
         .describe("if a non-archived card with this key exists, it is returned instead of creating a duplicate (hermes --idempotency-key)")
     }
   },
   {
     name: "kanban_link",
     description: "Add a parent->child dependency between two cards.",
-    shape: { board: boardSchema, profil: profileSchema, eltern_id: idSchema, kind_id: idSchema }
+    shape: { board: boardSchema, profile: profileSchema, parent_id: idSchema, child_id: idSchema }
   },
   {
     name: "kanban_unlink",
     description:
       "Remove a parent->child dependency between two cards (mirror of kanban_link; hermes kanban unlink). Hermes' own note about what the removal changes for the child is returned as-is.",
-    shape: { board: boardSchema, profil: profileSchema, eltern_id: idSchema, kind_id: idSchema }
+    shape: { board: boardSchema, profile: profileSchema, parent_id: idSchema, child_id: idSchema }
   },
   {
     name: "kanban_comment",
     description: "Append a comment to a card.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, text: z.string().min(1).max(10000) }
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, text: z.string().min(1).max(10000) }
   },
   {
     name: "kanban_assign",
     description:
-      "Assign or reassign a card to a profile without changing its status (pass 'none' as zugewiesen_an to unassign); hermes refuses while the card is running under a claim.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, zugewiesen_an: assigneeSchema }
+      "Assign or reassign a card to a profile without changing its status (pass 'none' as assignee to unassign); hermes refuses while the card is running under a claim.",
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, assignee: assigneeSchema }
   },
   {
     name: "kanban_edit",
     description:
-      "Edit an existing card: titel, beschreibung, prioritaet, ergebnis, zusammenfassung and metadaten (hermes edit; at least one field is required). Works in every non-archived status, so a parked card can be fleshed out before release; ergebnis/zusammenfassung also backfill the recovery fields of an already completed card, and metadaten (a plain JSON object) is stored on its latest completed run.",
+      "Edit an existing card: title, body, priority, result, summary and metadata (hermes edit; at least one field is required). Works in every non-archived status, so a parked card can be fleshed out before release; result/summary also backfill the recovery fields of an already completed card, and metadata (a plain JSON object) is stored on its latest completed run.",
     shape: {
       board: boardSchema,
-      profil: profileSchema,
+      profile: profileSchema,
       id: idSchema,
-      titel: z.string().min(1).max(200).optional(),
-      beschreibung: z.string().max(10000).optional(),
-      prioritaet: z.number().int().min(PRIORITY_MIN).max(PRIORITY_MAX).optional()
+      title: z.string().min(1).max(200).optional(),
+      body: z.string().max(10000).optional(),
+      priority: z.number().int().min(PRIORITY_MIN).max(PRIORITY_MAX).optional()
         .describe("new dispatch priority tiebreaker (hermes edit --priority)"),
-      ergebnis: z.string().max(10000).optional()
+      result: z.string().max(10000).optional()
         .describe("result text, also backfills a completed card (hermes edit --result)"),
-      zusammenfassung: z.string().max(10000).optional()
+      summary: z.string().max(10000).optional()
         .describe("summary of the outcome, also backfills a completed card (hermes edit --summary)"),
-      metadaten: z.record(z.unknown()).optional()
+      metadata: z.record(z.unknown()).optional()
         .describe("plain JSON object stored as metadata on the latest completed run (hermes edit --metadata)")
     }
   },
@@ -164,142 +164,136 @@ export const TOOL_DEFS = [
   {
     name: "kanban_set_model",
     description:
-      "Set or clear a card's model/provider override (hermes set-model); the change takes effect on the NEXT dispatch, a running worker is unaffected. Omit modell to clear the override (the worker falls back to its profile default); the clear words 'none' and 'null' — in any case — clear it too and are never stored as a model name. anbieter is only accepted together with a real modell: hermes refuses a provider without a model and clears the provider along with the model.",
-    shape: { profil: profileSchema, board: boardSchema, id: idSchema,
-      modell: z.string().regex(MODEL_RE).optional()
+      "Set or clear a card's model/provider override (hermes set-model); the change takes effect on the NEXT dispatch, a running worker is unaffected. Omit model to clear the override (the worker falls back to its profile default); the clear words 'none' and 'null' — in any case — clear it too and are never stored as a model name. provider is only accepted together with a real model: hermes refuses a provider without a model and clears the provider along with the model.",
+    shape: { profile: profileSchema, board: boardSchema, id: idSchema,
+      model: z.string().regex(MODEL_RE).optional()
         .describe("model id the workers of this card use; omit it (or pass the clear word 'none'/'null') to clear the override"),
-      anbieter: z.string().regex(MODEL_RE).optional()
-        .describe("provider the modell belongs to; only together with modell")
+      provider: z.string().regex(MODEL_RE).optional()
+        .describe("provider the model belongs to; only together with model")
     }
   },
   {
     name: "kanban_set_status",
     description:
-      "Move a card to another status. Mapping: scheduled=schedule, ready=promote, review=request-review, done=complete, blocked=block. The optional grund is hermes' reason note — accepted for scheduled/ready/blocked, refused for the others. 'todo' and 'triage' are rejected with an error naming the real hermes path (kanban_unblock lands on todo while an unfinished parent remains; kanban_specify / kanban_decompose release a card sitting in triage). The optional weitere_ids applies the same transition to several cards at once where hermes supports it (scheduled/ready/blocked via --ids, done via repeated ids); 'review' refuses it.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, status: z.enum(SET_STATUSES), grund: grundSchema, weitere_ids: weitereIdsSchema }
+      "Move a card to another status. Mapping: scheduled=schedule, ready=promote, review=request-review, done=complete, blocked=block. The optional reason is hermes' reason note — accepted for scheduled/ready/blocked, refused for the others. 'todo' and 'triage' are rejected with an error naming the real hermes path (kanban_unblock lands on todo while an unfinished parent remains; kanban_specify / kanban_decompose release a card sitting in triage). The optional extra_ids applies the same transition to several cards at once where hermes supports it (scheduled/ready/blocked via --ids, done via repeated ids); 'review' refuses it.",
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, status: z.enum(SET_STATUSES), reason: reasonSchema, extra_ids: extraIdsSchema }
   },
   {
     name: "kanban_unblock",
     description:
-      "Release a blocked or scheduled card. Hermes moves it to ready, or keeps it in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional grund is recorded by hermes as a reason comment before unblocking. With weitere_ids several cards are released in one hermes call (repeated ids); the answer then reports hermes' own per-id lines unchanged, without a read-back.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, grund: grundSchema, weitere_ids: weitereIdsSchema }
+      "Release a blocked or scheduled card. Hermes moves it to ready, or keeps it in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional reason is recorded by hermes as a reason comment before unblocking. With extra_ids several cards are released in one hermes call (repeated ids); the answer then reports hermes' own per-id lines unchanged, without a read-back.",
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, reason: reasonSchema, extra_ids: extraIdsSchema }
   },
   {
     name: "kanban_specify",
     description:
       "Release a card parked in triage: hermes' auxiliary specifier LLM fleshes out the spec and promotes the card to todo (hermes kanban specify --json). Drives an LLM, so it may run much longer than other calls — bounded by HKM_LLM_TIMEOUT_MS. Hermes errors (e.g. no auxiliary model configured) are passed through verbatim.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema }
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema }
   },
   {
     name: "kanban_decompose",
     description:
       "Release a card parked in triage by decomposition: hermes' auxiliary LLM turns it into a graph of child tasks (hermes kanban decompose --json). Drives an LLM, so it may run much longer than other calls — bounded by HKM_LLM_TIMEOUT_MS. Hermes errors (e.g. no auxiliary model configured) are passed through verbatim.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema }
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema }
   },
   {
     name: "kanban_request_changes",
     description:
-      "Reviewer verdict on a card sitting in review: hermes returns the active review run to its implementer and records grund as the required changes (hermes kanban request-changes). grund is mandatory. If the card has no active review run, hermes' refusal line is returned unchanged.",
+      "Reviewer verdict on a card sitting in review: hermes returns the active review run to its implementer and records reason as the required changes (hermes kanban request-changes). reason is mandatory. If the card has no active review run, hermes' refusal line is returned unchanged.",
     shape: {
       board: boardSchema,
-      profil: profileSchema,
+      profile: profileSchema,
       id: idSchema,
-      grund: z.string().min(1).max(10000).describe("the concrete changes required before re-review; hermes records it")
+      reason: z.string().min(1).max(10000).describe("the concrete changes required before re-review; hermes records it")
     }
   },
   {
     name: "kanban_reopen_review",
     description:
-      "Send a card sitting in 'review' back for changes without a verdict (hermes kanban reopen-review): it goes to ready, or stays in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional grund is recorded by hermes as a comment before reopening.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, grund: grundSchema }
+      "Send a card sitting in 'review' back for changes without a verdict (hermes kanban reopen-review): it goes to ready, or stays in todo while an unfinished parent remains; the answer reads the card back and states the resulting status. Optional reason is recorded by hermes as a comment before reopening.",
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, reason: reasonSchema }
   },
   {
     name: "kanban_reclaim",
     description:
-      "Release an active worker claim on a running task (hermes kanban reclaim). Warning: this interrupts the running worker — its claim is released and the card returns to ready. Optional grund is recorded by hermes on the reclaimed event; reclaiming a non-running card yields hermes' own note.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, grund: grundSchema }
+      "Release an active worker claim on a running task (hermes kanban reclaim). Warning: this interrupts the running worker — its claim is released and the card returns to ready. Optional reason is recorded by hermes on the reclaimed event; reclaiming a non-running card yields hermes' own note.",
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, reason: reasonSchema }
   },
   {
     name: "kanban_reassign",
     description:
-      "Move a card to another profile (pass 'none' as zugewiesen_an to unassign). While the card runs under a live claim hermes requires vorher_reclaim=true — it adds --reclaim, which first releases the active claim and thereby interrupts the running worker; without it hermes refuses. Plain reassignment does not change the status.",
+      "Move a card to another profile (pass 'none' as assignee to unassign). While the card runs under a live claim hermes requires reclaim_first=true — it adds --reclaim, which first releases the active claim and thereby interrupts the running worker; without it hermes refuses. Plain reassignment does not change the status.",
     shape: {
       board: boardSchema,
-      profil: profileSchema,
+      profile: profileSchema,
       id: idSchema,
-      zugewiesen_an: assigneeSchema,
-      vorher_reclaim: z.boolean().optional()
+      assignee: assigneeSchema,
+      reclaim_first: z.boolean().optional()
         .describe("release an active claim before reassigning (required while the card runs; interrupts the worker)")
     }
   },
   {
     name: "kanban_archive",
     description:
-      "Archive one or more cards (hermes kanban archive): they leave the board's active views but stay on the board, readable with kanban_list status='archived'. The optional weitere_ids archives several cards in one hermes call (repeated ids). Hermes' permanent-delete mode (--rm) is not exposed.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, weitere_ids: weitereIdsSchema }
+      "Archive one or more cards (hermes kanban archive): they leave the board's active views but stay on the board, readable with kanban_list status='archived'. The optional extra_ids archives several cards in one hermes call (repeated ids). Hermes' permanent-delete mode (--rm) is not exposed.",
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, extra_ids: extraIdsSchema }
   },
   {
     name: "kanban_stats",
     description:
       "Board statistics of the profile's current board (hermes kanban stats --json): task counts per status, counts per assignee, and how long the oldest ready card has been waiting. Read-only.",
-    shape: { board: boardSchema, profil: profileSchema }
+    shape: { board: boardSchema, profile: profileSchema }
   },
   {
     name: "kanban_runs",
     description:
       "Attempt history of one card (hermes kanban runs --json): one entry per run with profile, status/outcome, start and end times, summary and error. Read-only; hermes' optional state-type/state-name run filters are not exposed here.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema }
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema }
   },
   {
     name: "kanban_context",
     description:
       "The full context a dispatched worker sees for a card (hermes kanban context): title, body, parent results and comments. Hermes prints it as plain text — there is no JSON mode — so the answer passes through unchanged; expect it to be large.",
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema }
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema }
   },
   {
     name: "kanban_log",
     description:
-      `Worker log of one card (hermes kanban log). The output is tail-capped twice: hermes' byte-based --tail gets the standard output budget so a long log keeps its real end, then only the last letzte_n lines are returned (default ${LOG_LINES_DEFAULT}, at most ${LOG_LINES_MAX}); when older lines were dropped the answer starts with a marker naming how many. A card that never spawned a worker returns hermes' '(no log …)' line as an error.`,
-    shape: { board: boardSchema, profil: profileSchema, id: idSchema, letzte_n: z.number().int().min(1).max(LOG_LINES_MAX).optional() }
+      `Worker log of one card (hermes kanban log). The output is tail-capped twice: hermes' byte-based --tail gets the standard output budget so a long log keeps its real end, then only the last last_n lines are returned (default ${LOG_LINES_DEFAULT}, at most ${LOG_LINES_MAX}); when older lines were dropped the answer starts with a marker naming how many. A card that never spawned a worker returns hermes' '(no log …)' line as an error.`,
+    shape: { board: boardSchema, profile: profileSchema, id: idSchema, last_n: z.number().int().min(1).max(LOG_LINES_MAX).optional() }
   },
   {
     name: "kanban_diagnostics",
     description:
       "Active diagnostics on the profile's current board (hermes kanban diagnostics --json): warnings, errors and critical issues the dispatcher detected, grouped per task; an empty list means nothing is flagged. Read-only — hermes' severity/task filters are not exposed, so every severity comes back.",
-    shape: { board: boardSchema, profil: profileSchema }
+    shape: { board: boardSchema, profile: profileSchema }
   },
   {
     name: "kanban_assignees",
     description:
       "Hermes' view of who works on the board (hermes kanban assignees --json): the union of profiles Hermes knows and current assignees on this board, each with per-status task counts and an on_disk flag. Unlike profiles_list — a filesystem scan of the Hermes home without counts — this is what hermes itself sees, including assignees that have no profile directory.",
-    shape: { board: boardSchema, profil: profileSchema }
+    shape: { board: boardSchema, profile: profileSchema }
   },
   {
     name: "kanban_boards",
     description:
       "List the kanban boards in the profile's Hermes home with per-status task counts and which one is current (hermes kanban boards list --json). Listing only — switching, creating, deleting or renaming boards is deliberately not exposed by this server; archived boards are hidden (hermes' --all is not used). Note: hermes answers 'boards' before applying the global --board scope, so this listing always covers every board and the board parameter changes nothing here.",
-    shape: { board: boardSchema, profil: profileSchema }
+    shape: { board: boardSchema, profile: profileSchema }
   },
   {
     name: "sessions_list",
     description:
       "List recent sessions of a profile from its read-only session store (id, source, start, last activity, first task line).",
-    shape: { profil: profileSchema, limit: z.number().int().min(1).max(200).optional() }
+    shape: { profile: profileSchema, limit: z.number().int().min(1).max(200).optional() }
   },
   {
     name: "session_read",
     description:
-      "Read the last messages of one session (role, text, time). Default 5; each message truncated at 20000 characters. " +
-      "Required: session_id (camelCase alias sessionId accepted for clients that rewrite argument names).",
+      "Read the last messages of one session (role, text, time). Default 5; each message truncated at 20000 characters.",
     shape: {
-      profil: profileSchema,
-      // Optional at schema level only so a camelCase-only payload is not
-      // rejected before the resolver runs; the handler still requires one
-      // spelling and names session_id when neither is present.
-      session_id: z.string().regex(SESSION_ID_RE).optional().describe("canonical spelling (session_id); required in effect"),
-      sessionId: z.string().regex(SESSION_ID_RE).optional().describe("alias for session_id (camelCase spelling)"),
-      letzte_n: z.number().int().min(1).max(100).optional(),
-      letzteN: z.number().int().min(1).max(100).optional().describe("alias for letzte_n (camelCase spelling)")
+      profile: profileSchema,
+      session_id: z.string().regex(SESSION_ID_RE),
+      last_n: z.number().int().min(1).max(100).optional()
     }
   },
   {

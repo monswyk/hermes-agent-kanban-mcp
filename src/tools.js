@@ -5,8 +5,7 @@ import { statSync } from "node:fs";
 import {
   assertProfile,
   assertId,
-  resolveSessionId,
-  resolveLastN,
+  assertSessionId,
   assertStatus,
   assertChoice,
   assertWorkspacePath,
@@ -118,17 +117,17 @@ function tailLines(text, n) {
 // kanban_set_status -> real subcommands (each shape taken from its --help).
 // There is no hermes subcommand that moves an arbitrary card back to 'todo';
 // that case errors out explicitly. schedule, promote and block take a free-text
-// reason as positionals after the id, so grund rides along there; complete and
+// reason as positionals after the id, so reason rides along there; complete and
 // request-review have no such positional (an extra token would be read as one
-// more task id), so grund is refused for them before anything is invoked.
+// more task id), so reason is refused for them before anything is invoked.
 // The third argument carries additional ids for hermes' native bulk forms —
 // see BULK_STATUSES below.
 const STATUS_COMMANDS = {
-  done: (id, grund, extra) => ["complete", "--", id, ...extra],
-  blocked: (id, grund, extra) => bulkSub("block", extra, id, ...reasonArgs(grund)),
+  done: (id, reason, extra) => ["complete", "--", id, ...extra],
+  blocked: (id, reason, extra) => bulkSub("block", extra, id, ...reasonArgs(reason)),
   review: (id) => ["request-review", "--", id],
-  ready: (id, grund, extra) => bulkSub("promote", extra, id, ...reasonArgs(grund)),
-  scheduled: (id, grund, extra) => bulkSub("schedule", extra, id, ...reasonArgs(grund))
+  ready: (id, reason, extra) => bulkSub("promote", extra, id, ...reasonArgs(reason)),
+  scheduled: (id, reason, extra) => bulkSub("schedule", extra, id, ...reasonArgs(reason))
 };
 
 // Targets whose hermes subcommand accepts a free-text reason positional.
@@ -139,8 +138,8 @@ const REASON_STATUSES = new Set(["ready", "blocked", "scheduled"]);
 // block/promote/schedule name the extras through their "--ids" option.
 const BULK_STATUSES = new Set(["done", "blocked", "ready", "scheduled"]);
 
-function reasonArgs(grund) {
-  return grund === undefined ? [] : [grund];
+function reasonArgs(reason) {
+  return reason === undefined ? [] : [reason];
 }
 
 // Bulk form of block/promote/schedule: `sub --ids <extra...> -- <id> [reason]`
@@ -163,7 +162,7 @@ function opt(name, value) {
   return `--${name}=${value}`;
 }
 
-// kompakt=true keeps only these fields per card. The names are exactly the
+// compact=true keeps only these fields per card. The names are exactly the
 // keys `hermes kanban list --json` emits (verified live); everything else —
 // body, result, workspace details — is dropped for the overview.
 const COMPACT_FIELDS = ["id", "title", "status", "assignee", "priority", "created_at", "started_at", "completed_at"];
@@ -192,7 +191,7 @@ async function withResultingStatus(cfg, profile, id, res, fallback, callOpts = {
 // they run under cfg.llmTimeoutMs instead of the normal timeout; hermes errors
 // (e.g. no auxiliary model configured) are passed through verbatim.
 async function llmTriageCall(cfg, sub, args) {
-  const profile = checkProfile(cfg, args.profil);
+  const profile = checkProfile(cfg, args.profile);
   const id = assertId(args.id, "id");
   const res = await kanbanCall(cfg, profile, [sub, "--json", "--", id], boardOpts(args, { timeoutMs: cfg.llmTimeoutMs }));
   return res.ok ? parseOrText(res.stdout) : hermesError(res);
@@ -201,37 +200,37 @@ async function llmTriageCall(cfg, sub, args) {
 export function buildTools(cfg) {
   return {
     async kanban_list(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       if (args.status !== undefined) assertStatus(args.status, LIST_STATUSES);
-      if (args.zugewiesen_an !== undefined) assertId(args.zugewiesen_an, "zugewiesen_an");
-      if (args.mandant !== undefined) assertTenant(args.mandant);
-      if (args.archiviert !== undefined && typeof args.archiviert !== "boolean") {
-        throw new ValidationError("archiviert must be a boolean");
+      if (args.assignee !== undefined) assertId(args.assignee, "assignee");
+      if (args.tenant !== undefined) assertTenant(args.tenant);
+      if (args.archived !== undefined && typeof args.archived !== "boolean") {
+        throw new ValidationError("archived must be a boolean");
       }
-      if (args.sortierung !== undefined) assertChoice(args.sortierung, LIST_SORTS, "sortierung");
+      if (args.sort !== undefined) assertChoice(args.sort, LIST_SORTS, "sort");
       // Absent means false, but anything else is refused rather than ignored.
-      if (args.kompakt !== undefined && typeof args.kompakt !== "boolean") {
-        throw new ValidationError("kompakt must be a boolean");
+      if (args.compact !== undefined && typeof args.compact !== "boolean") {
+        throw new ValidationError("compact must be a boolean");
       }
       const sub = ["list"];
       if (args.status !== undefined) sub.push(opt("status", args.status));
-      if (args.zugewiesen_an !== undefined) sub.push(opt("assignee", args.zugewiesen_an));
-      if (args.mandant !== undefined) sub.push(opt("tenant", args.mandant));
+      if (args.assignee !== undefined) sub.push(opt("assignee", args.assignee));
+      if (args.tenant !== undefined) sub.push(opt("tenant", args.tenant));
       // --archived is a bare flag: only true sets it, false simply omits it.
-      if (args.archiviert === true) sub.push("--archived");
-      if (args.sortierung !== undefined) sub.push(opt("sort", args.sortierung));
+      if (args.archived === true) sub.push("--archived");
+      if (args.sort !== undefined) sub.push(opt("sort", args.sort));
       sub.push("--json");
-      // kompakt=true needs the whole array to trim it, so that call reads with
-      // the raised LIST_JSON_OUT_MAX budget; without kompakt the standard cap
+      // compact=true needs the whole array to trim it, so that call reads with
+      // the raised LIST_JSON_OUT_MAX budget; without compact the standard cap
       // (and today's truncation behaviour) stays exactly as it was.
-      const res = await kanbanCall(cfg, profile, sub, boardOpts(args, args.kompakt === true ? { outMax: LIST_JSON_OUT_MAX } : {}));
+      const res = await kanbanCall(cfg, profile, sub, boardOpts(args, args.compact === true ? { outMax: LIST_JSON_OUT_MAX } : {}));
       if (!res.ok) return hermesError(res);
-      // kompakt=true trims each full row down to an overview (the full list
+      // compact=true trims each full row down to an overview (the full list
       // carries complete card bodies and gets huge on a busy board). Field
       // names are exactly the keys `list --json` emits; absent optional keys
       // are dropped instead of filled with null. A non-JSON answer stays text.
       const parsed = parseOrText(res.stdout);
-      if (args.kompakt !== true) return parsed;
+      if (args.compact !== true) return parsed;
       if (!Array.isArray(parsed.data)) return parsed;
       const rows = parsed.data.map((task) => {
         const row = {};
@@ -242,7 +241,7 @@ export function buildTools(cfg) {
     },
 
     async kanban_get(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
       const res = await kanbanCall(cfg, profile, ["show", "--json", "--", id], boardOpts(args));
       if (!res.ok) return hermesError(res);
@@ -252,126 +251,126 @@ export function buildTools(cfg) {
     },
 
     async kanban_create(args) {
-      const profile = checkProfile(cfg, args.profil);
-      const title = assertRequiredText(args.titel, TITLE_MAX, "titel");
-      const body = assertText(args.beschreibung, TEXT_MAX, "beschreibung");
-      if (args.zugewiesen_an !== undefined) assertId(args.zugewiesen_an, "zugewiesen_an");
-      const parents = args.eltern ?? [];
-      if (!Array.isArray(parents)) throw new ValidationError("eltern must be an array of task ids");
-      parents.forEach((p) => assertId(p, "eltern"));
+      const profile = checkProfile(cfg, args.profile);
+      const title = assertRequiredText(args.title, TITLE_MAX, "title");
+      const body = assertText(args.body, TEXT_MAX, "body");
+      if (args.assignee !== undefined) assertId(args.assignee, "assignee");
+      const parents = args.parents ?? [];
+      if (!Array.isArray(parents)) throw new ValidationError("parents must be an array of task ids");
+      parents.forEach((p) => assertId(p, "parents"));
 
       // Parking: hermes create offers --triage and --initial-status=blocked;
       // both keep the card out of the dispatcher even with an assignee. There
       // is no flag for a direct 'todo' — cards with an unfinished parent land
       // in todo on their own — so that value explains the real path instead.
       // 'scheduled' has no create flag either: the documented two-step creates
-      // the card blocked and parks it with `schedule`. grund is only used as
+      // the card blocked and parks it with `schedule`. reason is only used as
       // that schedule reason; anywhere else it would be silently dropped, so
       // it is rejected before anything runs.
-      let startstatus;
-      if (args.startstatus !== undefined) {
-        assertChoice(args.startstatus, START_STATUSES, "startstatus");
+      let initialStatus;
+      if (args.initial_status !== undefined) {
+        assertChoice(args.initial_status, START_STATUSES, "initial_status");
       }
-      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
-      if (grund !== undefined && args.startstatus !== "scheduled") {
-        throw new ValidationError("grund is only used as the schedule reason of startstatus 'scheduled'");
+      const reason = args.reason !== undefined ? assertRequiredText(args.reason, TEXT_MAX, "reason") : undefined;
+      if (reason !== undefined && args.initial_status !== "scheduled") {
+        throw new ValidationError("reason is only used as the schedule reason of initial_status 'scheduled'");
       }
-      if (args.startstatus === "todo") {
+      if (args.initial_status === "todo") {
         return {
           ok: false,
           error:
-            "hermes cannot create a card directly in 'todo'; cards created with an unfinished parent land in todo automatically (pass eltern), and startstatus 'triage', 'blocked' or 'scheduled' park a card for later release"
+            "hermes cannot create a card directly in 'todo'; cards created with an unfinished parent land in todo automatically (pass parents), and initial_status 'triage', 'blocked' or 'scheduled' park a card for later release"
         };
       }
-      startstatus = args.startstatus;
+      initialStatus = args.initial_status;
 
       // Workspace: hermes accepts scratch | worktree | dir:<path> as one token.
       // A path is only expected with 'dir'; with any other kind — or without
-      // arbeitsbereich at all — it is refused rather than silently dropped.
+      // workspace at all — it is refused rather than silently dropped.
       // For 'dir' the path must be absolute, free of '..' segments and an
       // existing directory — checked before the hermes call so a bad path
       // never spawns anything.
       let workspaceToken;
-      if (args.pfad !== undefined && args.arbeitsbereich === undefined) {
-        throw new ValidationError("pfad is only used with arbeitsbereich 'dir'");
+      if (args.path !== undefined && args.workspace === undefined) {
+        throw new ValidationError("path is only used with workspace 'dir'");
       }
-      if (args.arbeitsbereich !== undefined) {
-        assertChoice(args.arbeitsbereich, WORKSPACE_KINDS, "arbeitsbereich");
-        if (args.pfad !== undefined && args.arbeitsbereich !== "dir") {
-          throw new ValidationError("pfad is only used with arbeitsbereich 'dir'");
+      if (args.workspace !== undefined) {
+        assertChoice(args.workspace, WORKSPACE_KINDS, "workspace");
+        if (args.path !== undefined && args.workspace !== "dir") {
+          throw new ValidationError("path is only used with workspace 'dir'");
         }
-        if (args.arbeitsbereich === "dir") {
-          const p = assertWorkspacePath(args.pfad);
+        if (args.workspace === "dir") {
+          const p = assertWorkspacePath(args.path);
           let st;
           try {
             st = statSync(p);
           } catch {
-            throw new ValidationError(`pfad '${p}' does not exist as a directory`);
+            throw new ValidationError(`path '${p}' does not exist as a directory`);
           }
-          if (!st.isDirectory()) throw new ValidationError(`pfad '${p}' is not a directory`);
+          if (!st.isDirectory()) throw new ValidationError(`path '${p}' is not a directory`);
           workspaceToken = `dir:${p}`;
         } else {
-          workspaceToken = args.arbeitsbereich;
+          workspaceToken = args.workspace;
         }
       }
 
       // Remaining dispatch options, all verified in create --help. Each rides
       // into argv as one --name=value token (or a pure flag); inconsistent
       // combinations are refused before anything spawns, never dropped:
-      // anbieter needs modell, ziel_max_runden needs ziel=true.
-      const prioritaet = assertInt(args.prioritaet, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet");
+      // provider needs model, goal_max_turns needs goal=true.
+      const priority = assertInt(args.priority, PRIORITY_MIN, PRIORITY_MAX, undefined, "priority");
       const skills = args.skills !== undefined ? assertSkills(args.skills) : undefined;
-      const maxLaufzeit = args.max_laufzeit !== undefined ? assertDuration(args.max_laufzeit) : undefined;
-      const maxWiederholungen = assertInt(args.max_wiederholungen, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen");
-      const modell = args.modell !== undefined ? assertModelName(args.modell, "modell") : undefined;
-      const anbieter = args.anbieter !== undefined ? assertModelName(args.anbieter, "anbieter") : undefined;
-      if (anbieter !== undefined && modell === undefined) {
-        throw new ValidationError("anbieter requires modell (hermes refuses a provider without a model)");
+      const maxRuntime = args.max_runtime !== undefined ? assertDuration(args.max_runtime) : undefined;
+      const maxRetries = assertInt(args.max_retries, RETRIES_MIN, RETRIES_MAX, undefined, "max_retries");
+      const model = args.model !== undefined ? assertModelName(args.model, "model") : undefined;
+      const provider = args.provider !== undefined ? assertModelName(args.provider, "provider") : undefined;
+      if (provider !== undefined && model === undefined) {
+        throw new ValidationError("provider requires model (hermes refuses a provider without a model)");
       }
-      const abschlussvertrag =
-        args.abschlussvertrag !== undefined ? assertContract(args.abschlussvertrag) : undefined;
-      if (args.ziel !== undefined && typeof args.ziel !== "boolean") {
-        throw new ValidationError("ziel must be a boolean");
+      const completionContract =
+        args.completion_contract !== undefined ? assertContract(args.completion_contract) : undefined;
+      if (args.goal !== undefined && typeof args.goal !== "boolean") {
+        throw new ValidationError("goal must be a boolean");
       }
-      const ziel = args.ziel === true; // false behaves like the absent flag
-      const zielMaxRunden = assertInt(args.ziel_max_runden, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden");
-      if (zielMaxRunden !== undefined && args.ziel !== true) {
-        throw new ValidationError("ziel_max_runden is only used with ziel=true");
+      const goal = args.goal === true; // false behaves like the absent flag
+      const goalMaxTurns = assertInt(args.goal_max_turns, 1, GOAL_TURNS_MAX, undefined, "goal_max_turns");
+      if (goalMaxTurns !== undefined && args.goal !== true) {
+        throw new ValidationError("goal_max_turns is only used with goal=true");
       }
-      const projekt = args.projekt !== undefined ? assertId(args.projekt, "projekt") : undefined;
+      const project = args.project !== undefined ? assertId(args.project, "project") : undefined;
       const branch = args.branch !== undefined ? assertGitRef(args.branch, "branch") : undefined;
-      const mandant = args.mandant !== undefined ? assertTenant(args.mandant, "mandant") : undefined;
-      const idempotenz =
-        args.idempotenz_schluessel !== undefined ? assertKey(args.idempotenz_schluessel) : undefined;
+      const tenant = args.tenant !== undefined ? assertTenant(args.tenant, "tenant") : undefined;
+      const idempotencyKey =
+        args.idempotency_key !== undefined ? assertKey(args.idempotency_key) : undefined;
 
       const sub = ["create"];
       if (body !== undefined) sub.push(opt("body", body));
-      if (args.zugewiesen_an !== undefined) sub.push(opt("assignee", args.zugewiesen_an));
+      if (args.assignee !== undefined) sub.push(opt("assignee", args.assignee));
       for (const p of parents) sub.push(opt("parent", p));
       if (workspaceToken !== undefined) sub.push(opt("workspace", workspaceToken));
-      if (startstatus === "triage") sub.push("--triage");
+      if (initialStatus === "triage") sub.push("--triage");
       // 'scheduled' has no create flag: park via --initial-status=blocked first,
       // then the schedule step below.
-      if (startstatus === "blocked" || startstatus === "scheduled") sub.push(opt("initial-status", "blocked"));
-      if (prioritaet !== undefined) sub.push(opt("priority", prioritaet));
-      if (mandant !== undefined) sub.push(opt("tenant", mandant));
-      if (projekt !== undefined) sub.push(opt("project", projekt));
+      if (initialStatus === "blocked" || initialStatus === "scheduled") sub.push(opt("initial-status", "blocked"));
+      if (priority !== undefined) sub.push(opt("priority", priority));
+      if (tenant !== undefined) sub.push(opt("tenant", tenant));
+      if (project !== undefined) sub.push(opt("project", project));
       if (branch !== undefined) sub.push(opt("branch", branch));
-      if (idempotenz !== undefined) sub.push(opt("idempotency-key", idempotenz));
-      if (maxLaufzeit !== undefined) sub.push(opt("max-runtime", maxLaufzeit));
-      if (maxWiederholungen !== undefined) sub.push(opt("max-retries", maxWiederholungen));
+      if (idempotencyKey !== undefined) sub.push(opt("idempotency-key", idempotencyKey));
+      if (maxRuntime !== undefined) sub.push(opt("max-runtime", maxRuntime));
+      if (maxRetries !== undefined) sub.push(opt("max-retries", maxRetries));
       for (const skill of skills ?? []) sub.push(opt("skill", skill));
-      if (modell !== undefined) sub.push(opt("model", modell));
-      if (anbieter !== undefined) sub.push(opt("provider", anbieter));
-      if (abschlussvertrag !== undefined) sub.push(opt("completion-contract", abschlussvertrag));
-      if (ziel) sub.push("--goal");
-      if (zielMaxRunden !== undefined) sub.push(opt("goal-max-turns", zielMaxRunden));
+      if (model !== undefined) sub.push(opt("model", model));
+      if (provider !== undefined) sub.push(opt("provider", provider));
+      if (completionContract !== undefined) sub.push(opt("completion-contract", completionContract));
+      if (goal) sub.push("--goal");
+      if (goalMaxTurns !== undefined) sub.push(opt("goal-max-turns", goalMaxTurns));
       sub.push("--json");
       sub.push("--", title);
 
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       if (!res.ok) return hermesError(res);
-      if (startstatus !== "scheduled") return parseOrText(res.stdout);
+      if (initialStatus !== "scheduled") return parseOrText(res.stdout);
 
       // Second step of the documented two-step: schedule the freshly created card.
       // A failure here is never silent — the error names the id and states that
@@ -384,7 +383,7 @@ export function buildTools(cfg) {
           error: `hermes created the card but did not report an id, so it could not be scheduled; create output: ${res.stdout.trim()}`
         };
       }
-      const sched = await kanbanCall(cfg, profile, STATUS_COMMANDS.scheduled(newId, grund, []), boardOpts(args));
+      const sched = await kanbanCall(cfg, profile, STATUS_COMMANDS.scheduled(newId, reason, []), boardOpts(args));
       if (!sched.ok) {
         return {
           ok: false,
@@ -395,9 +394,9 @@ export function buildTools(cfg) {
     },
 
     async kanban_link(args) {
-      const profile = checkProfile(cfg, args.profil);
-      const parentId = assertId(args.eltern_id, "eltern_id");
-      const childId = assertId(args.kind_id, "kind_id");
+      const profile = checkProfile(cfg, args.profile);
+      const parentId = assertId(args.parent_id, "parent_id");
+      const childId = assertId(args.child_id, "child_id");
       const res = await kanbanCall(cfg, profile, ["link", "--", parentId, childId], boardOpts(args));
       return res.ok ? okText(res, `ok: linked ${parentId} -> ${childId}`) : hermesError(res);
     },
@@ -406,15 +405,15 @@ export function buildTools(cfg) {
     // Hermes prints what the removal changes for the child; that note is
     // returned as-is.
     async kanban_unlink(args) {
-      const profile = checkProfile(cfg, args.profil);
-      const parentId = assertId(args.eltern_id, "eltern_id");
-      const childId = assertId(args.kind_id, "kind_id");
+      const profile = checkProfile(cfg, args.profile);
+      const parentId = assertId(args.parent_id, "parent_id");
+      const childId = assertId(args.child_id, "child_id");
       const res = await kanbanCall(cfg, profile, ["unlink", "--", parentId, childId], boardOpts(args));
       return res.ok ? okText(res, `ok: unlinked ${parentId} -> ${childId}`) : hermesError(res);
     },
 
     async kanban_comment(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
       const text = assertRequiredText(args.text, TEXT_MAX, "text");
       const res = await kanbanCall(cfg, profile, ["comment", "--", id, text], boardOpts(args));
@@ -425,9 +424,9 @@ export function buildTools(cfg) {
     // column. 'none' unassigns (hermes convention). Refused while running
     // under a claim — hermes itself raises that, surfaced as a plain error.
     async kanban_assign(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const assignee = assertId(args.zugewiesen_an, "zugewiesen_an");
+      const assignee = assertId(args.assignee, "assignee");
       const res = await kanbanCall(cfg, profile, ["assign", "--", id, assignee], boardOpts(args));
       return res.ok ? okText(res, `ok: ${id} assigned to ${assignee}`) : hermesError(res);
     },
@@ -436,30 +435,30 @@ export function buildTools(cfg) {
     // parked card can be fleshed out before it is released. At least one field
     // must be given — hermes errors on an empty edit, we refuse earlier.
     async kanban_edit(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const title = args.titel !== undefined ? assertRequiredText(args.titel, TITLE_MAX, "titel") : undefined;
-      const body = assertText(args.beschreibung, TEXT_MAX, "beschreibung");
+      const title = args.title !== undefined ? assertRequiredText(args.title, TITLE_MAX, "title") : undefined;
+      const body = assertText(args.body, TEXT_MAX, "body");
       // edit --help offers --title/--body/--priority/--result/--summary/--metadata;
       // result and summary double as recovery backfill on completed tasks. The
       // at-least-one-field rule now spans all six fields.
-      const prioritaet = assertInt(args.prioritaet, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet");
-      const ergebnis = assertText(args.ergebnis, TEXT_MAX, "ergebnis");
-      const zusammenfassung = assertText(args.zusammenfassung, TEXT_MAX, "zusammenfassung");
-      const metadaten = args.metadaten !== undefined ? assertMetadata(args.metadaten) : undefined;
-      if (title === undefined && body === undefined && prioritaet === undefined &&
-          ergebnis === undefined && zusammenfassung === undefined && metadaten === undefined) {
+      const priority = assertInt(args.priority, PRIORITY_MIN, PRIORITY_MAX, undefined, "priority");
+      const result = assertText(args.result, TEXT_MAX, "result");
+      const summary = assertText(args.summary, TEXT_MAX, "summary");
+      const metadata = args.metadata !== undefined ? assertMetadata(args.metadata) : undefined;
+      if (title === undefined && body === undefined && priority === undefined &&
+          result === undefined && summary === undefined && metadata === undefined) {
         throw new ValidationError(
-          "kanban_edit needs at least one of titel/beschreibung/prioritaet/ergebnis/zusammenfassung/metadaten"
+          "kanban_edit needs at least one of title/body/priority/result/summary/metadata"
         );
       }
       const sub = ["edit"];
       if (title !== undefined) sub.push(opt("title", title));
       if (body !== undefined) sub.push(opt("body", body));
-      if (prioritaet !== undefined) sub.push(opt("priority", prioritaet));
-      if (ergebnis !== undefined) sub.push(opt("result", ergebnis));
-      if (zusammenfassung !== undefined) sub.push(opt("summary", zusammenfassung));
-      if (metadaten !== undefined) sub.push(opt("metadata", metadaten));
+      if (priority !== undefined) sub.push(opt("priority", priority));
+      if (result !== undefined) sub.push(opt("result", result));
+      if (summary !== undefined) sub.push(opt("summary", summary));
+      if (metadata !== undefined) sub.push(opt("metadata", metadata));
       sub.push("--", id);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       return res.ok ? okText(res, `ok: edited ${id}`) : hermesError(res);
@@ -472,41 +471,41 @@ export function buildTools(cfg) {
     // without a model is refused by hermes ("provider_override requires a
     // model_override"), so it is refused here with a readable message.
     async kanban_set_model(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const modellRaw = args.modell !== undefined ? assertModelName(args.modell, "modell") : undefined;
+      const modelRaw = args.model !== undefined ? assertModelName(args.model, "model") : undefined;
       // A clear word is not a model name: hermes maps none/-/null/"" to "clear".
       // Normalize it here so the value is never reported as a stored model and
       // argv carries exactly one clear form (no model token at all).
-      const clears = modellRaw === undefined || isModelClearWord(modellRaw);
-      const anbieter = args.anbieter !== undefined ? assertModelName(args.anbieter, "anbieter") : undefined;
-      if (anbieter !== undefined && clears) {
+      const clears = modelRaw === undefined || isModelClearWord(modelRaw);
+      const provider = args.provider !== undefined ? assertModelName(args.provider, "provider") : undefined;
+      if (provider !== undefined && clears) {
         throw new ValidationError(
-          "anbieter requires modell (set-model takes a provider only together with a real model; " +
+          "provider requires model (set-model takes a provider only together with a real model; " +
           "a cleared model clears the provider with it)"
         );
       }
       const sub = ["set-model"];
-      if (anbieter !== undefined) sub.push(opt("provider", anbieter));
+      if (provider !== undefined) sub.push(opt("provider", provider));
       sub.push("--", id);
-      if (!clears) sub.push(modellRaw);
+      if (!clears) sub.push(modelRaw);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       if (!res.ok) return hermesError(res);
       return okText(res, clears
         ? `ok: cleared the model override on ${id} (the worker uses its profile default)`
-        : `ok: set the model override on ${id} to ${modellRaw} (applies on the next dispatch)`);
+        : `ok: set the model override on ${id} to ${modelRaw} (applies on the next dispatch)`);
     },
 
     async kanban_set_status(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
       assertStatus(args.status, SET_STATUSES);
-      // grund is validated against the target before anything else: a reason
+      // reason is validated against the target before anything else: a reason
       // for a subcommand that takes none is refused, never silently dropped.
-      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
-      if (grund !== undefined && !REASON_STATUSES.has(args.status)) {
+      const reason = args.reason !== undefined ? assertRequiredText(args.reason, TEXT_MAX, "reason") : undefined;
+      if (reason !== undefined && !REASON_STATUSES.has(args.status)) {
         throw new ValidationError(
-          `grund is only accepted with status 'scheduled', 'ready' or 'blocked' (hermes records a reason there); '${args.status}' has no reason argument`
+          `reason is only accepted with status 'scheduled', 'ready' or 'blocked' (hermes records a reason there); '${args.status}' has no reason argument`
         );
       }
       if (args.status === "todo") {
@@ -520,18 +519,18 @@ export function buildTools(cfg) {
         return {
           ok: false,
           error:
-            "hermes has no subcommand to move an existing card into 'triage'; park new cards at creation with kanban_create startstatus='triage' — a card already sitting in triage is released by kanban_specify or kanban_decompose"
+            "hermes has no subcommand to move an existing card into 'triage'; park new cards at creation with kanban_create initial_status='triage' — a card already sitting in triage is released by kanban_specify or kanban_decompose"
         };
       }
       // Additional ids are only meaningful where hermes' subcommand processes
       // several cards per call; 'review' (request-review) takes exactly one.
-      const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
+      const extra = args.extra_ids !== undefined ? assertBulkIds(args.extra_ids, "extra_ids", id) : [];
       if (extra.length > 0 && !BULK_STATUSES.has(args.status)) {
         throw new ValidationError(
-          `status '${args.status}' maps to a hermes subcommand that takes a single task id; weitere_ids is only supported for 'scheduled', 'ready', 'blocked' and 'done'`
+          `status '${args.status}' maps to a hermes subcommand that takes a single task id; extra_ids is only supported for 'scheduled', 'ready', 'blocked' and 'done'`
         );
       }
-      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id, grund, extra), boardOpts(args));
+      const res = await kanbanCall(cfg, profile, STATUS_COMMANDS[args.status](id, reason, extra), boardOpts(args));
       return res.ok ? okText(res, `ok: ${id} -> ${args.status}`) : hermesError(res);
     },
 
@@ -539,13 +538,13 @@ export function buildTools(cfg) {
     // ready when nothing else holds it, todo while an unfinished parent
     // remains — so the resulting status is read back and stated in the answer.
     async kanban_unblock(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      const reason = args.reason !== undefined ? assertRequiredText(args.reason, TEXT_MAX, "reason") : undefined;
       // unblock takes repeated positional task_ids (verified via --help).
-      const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
+      const extra = args.extra_ids !== undefined ? assertBulkIds(args.extra_ids, "extra_ids", id) : [];
       const sub = ["unblock"];
-      if (grund !== undefined) sub.push(opt("reason", grund));
+      if (reason !== undefined) sub.push(opt("reason", reason));
       sub.push("--", id, ...extra);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       if (!res.ok) return hermesError(res);
@@ -568,28 +567,28 @@ export function buildTools(cfg) {
 
     // Reviewer verdict: hermes returns the active review run to its implementer.
     // --help shows `request-changes <task_id> reason [reason ...]` — the reason
-    // is a required positional, so grund is mandatory here too and travels as
+    // is a required positional, so reason is mandatory here too and travels as
     // one token after "--". A card without an active review run gets hermes'
     // refusal line (printed with exit 0), passed through unchanged.
     async kanban_request_changes(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const grund = assertRequiredText(args.grund, TEXT_MAX, "grund");
-      const res = await kanbanCall(cfg, profile, ["request-changes", "--", id, grund], boardOpts(args));
+      const reason = assertRequiredText(args.reason, TEXT_MAX, "reason");
+      const res = await kanbanCall(cfg, profile, ["request-changes", "--", id, reason], boardOpts(args));
       return res.ok ? okText(res, `ok: requested changes on ${id}`) : hermesError(res);
     },
 
     // Send a card sitting in review back for changes without a verdict. Hermes
     // moves it to ready — or keeps it in todo while an unfinished parent
     // remains — so the resulting status is read back and stated, exactly as in
-    // kanban_unblock. The optional grund is recorded by hermes as a comment
-    // before reopening (--reason=<grund>, taken from --help).
+    // kanban_unblock. The optional reason is recorded by hermes as a comment
+    // before reopening (--reason=<reason>, taken from --help).
     async kanban_reopen_review(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      const reason = args.reason !== undefined ? assertRequiredText(args.reason, TEXT_MAX, "reason") : undefined;
       const sub = ["reopen-review"];
-      if (grund !== undefined) sub.push(opt("reason", grund));
+      if (reason !== undefined) sub.push(opt("reason", reason));
       sub.push("--", id);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       if (!res.ok) return hermesError(res);
@@ -598,14 +597,14 @@ export function buildTools(cfg) {
 
     // Release an active worker claim on a running task. This interrupts the
     // dispatched worker: its claim is released and the card returns to ready
-    // (verified against hermes). The optional grund is recorded on the
+    // (verified against hermes). The optional reason is recorded on the
     // reclaimed event; reclaiming a non-running card yields hermes' own note.
     async kanban_reclaim(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const grund = args.grund !== undefined ? assertRequiredText(args.grund, TEXT_MAX, "grund") : undefined;
+      const reason = args.reason !== undefined ? assertRequiredText(args.reason, TEXT_MAX, "reason") : undefined;
       const sub = ["reclaim"];
-      if (grund !== undefined) sub.push(opt("reason", grund));
+      if (reason !== undefined) sub.push(opt("reason", reason));
       sub.push("--", id);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       return res.ok ? okText(res, `ok: reclaimed claim on ${id}`) : hermesError(res);
@@ -613,30 +612,30 @@ export function buildTools(cfg) {
 
     // Move a card to another profile ('none' unassigns — hermes convention).
     // While the card runs under a live claim hermes requires --reclaim; that is
-    // what vorher_reclaim=true adds, and it interrupts the running worker.
+    // what reclaim_first=true adds, and it interrupts the running worker.
     // Without it hermes itself refuses the reassignment (error passed through).
     async kanban_reassign(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const assignee = assertId(args.zugewiesen_an, "zugewiesen_an");
-      if (args.vorher_reclaim !== undefined && typeof args.vorher_reclaim !== "boolean") {
-        throw new ValidationError("vorher_reclaim must be a boolean");
+      const assignee = assertId(args.assignee, "assignee");
+      if (args.reclaim_first !== undefined && typeof args.reclaim_first !== "boolean") {
+        throw new ValidationError("reclaim_first must be a boolean");
       }
       const sub = ["reassign"];
-      if (args.vorher_reclaim === true) sub.push("--reclaim");
+      if (args.reclaim_first === true) sub.push("--reclaim");
       sub.push("--", id, assignee);
       const res = await kanbanCall(cfg, profile, sub, boardOpts(args));
       return res.ok ? okText(res, `ok: ${id} reassigned to ${assignee}`) : hermesError(res);
     },
 
     // Archive one or more cards. --help shows repeated positional task_ids, so
-    // weitere_ids rides as further positionals after "--". Hermes' permanent
+    // extra_ids rides as further positionals after "--". Hermes' permanent
     // delete mode (--rm) is deliberately not exposed: archived cards stay
     // readable via kanban_list status='archived'.
     async kanban_archive(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const extra = args.weitere_ids !== undefined ? assertBulkIds(args.weitere_ids, "weitere_ids", id) : [];
+      const extra = args.extra_ids !== undefined ? assertBulkIds(args.extra_ids, "extra_ids", id) : [];
       const res = await kanbanCall(cfg, profile, ["archive", "--", id, ...extra], boardOpts(args));
       return res.ok ? okText(res, `ok: archived ${id}`) : hermesError(res);
     },
@@ -649,14 +648,14 @@ export function buildTools(cfg) {
 
     // Per-status and per-assignee counts plus oldest-ready age of the board.
     async kanban_stats(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const res = await kanbanCall(cfg, profile, ["stats", "--json"], boardOpts(args));
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
 
     // Attempt history of one card: one entry per run (profile, outcome, times).
     async kanban_runs(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
       const res = await kanbanCall(cfg, profile, ["runs", "--json", "--", id], boardOpts(args));
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
@@ -665,7 +664,7 @@ export function buildTools(cfg) {
     // The full context a dispatched worker sees: title + body + parent results
     // + comments. Text-only in hermes (no --json), so it passes through as text.
     async kanban_context(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
       const res = await kanbanCall(cfg, profile, ["context", "--", id], boardOpts(args));
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
@@ -674,12 +673,12 @@ export function buildTools(cfg) {
     // Worker log of one card. Two caps stack: hermes' --tail is byte-based
     // (type=int per --help), so it gets the existing HERMES_OUT_MAX budget —
     // that keeps the real end of a long log instead of runHermes' head-cut —
-    // and on top of it the answer is line-capped to letzte_n lines. A card
+    // and on top of it the answer is line-capped to last_n lines. A card
     // without a worker log yields hermes' "(no log …)" error unchanged.
     async kanban_log(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const id = assertId(args.id, "id");
-      const n = assertInt(args.letzte_n, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n");
+      const n = assertInt(args.last_n, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "last_n");
       const res = await kanbanCall(cfg, profile, ["log", opt("tail", HERMES_OUT_MAX), "--", id], boardOpts(args));
       if (!res.ok) return hermesError(res);
       return tailLines(res.stdout, n);
@@ -687,7 +686,7 @@ export function buildTools(cfg) {
 
     // Active diagnostics the dispatcher recorded on the board.
     async kanban_diagnostics(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const res = await kanbanCall(cfg, profile, ["diagnostics", "--json"], boardOpts(args));
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
@@ -695,7 +694,7 @@ export function buildTools(cfg) {
     // Hermes' own view of who works on the board: profiles plus per-profile
     // task counts. Distinct from profiles_list (filesystem scan, no counts).
     async kanban_assignees(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const res = await kanbanCall(cfg, profile, ["assignees", "--json"], boardOpts(args));
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
@@ -703,13 +702,13 @@ export function buildTools(cfg) {
     // Boards of the profile's Hermes home with task counts — list only; board
     // switching, creation and deletion are deliberately not wrapped.
     async kanban_boards(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       const res = await kanbanCall(cfg, profile, ["boards", "list", "--json"], boardOpts(args));
       return res.ok ? parseOrText(res.stdout) : hermesError(res);
     },
 
     async sessions_list(args) {
-      const profile = checkProfile(cfg, args.profil);
+      const profile = checkProfile(cfg, args.profile);
       try {
         return { ok: true, data: listSessions(cfg, profile, args.limit) };
       } catch (err) {
@@ -719,10 +718,10 @@ export function buildTools(cfg) {
     },
 
     async session_read(args) {
-      const profile = checkProfile(cfg, args.profil);
-      const sessionId = resolveSessionId(args);
+      const profile = checkProfile(cfg, args.profile);
+      const sessionId = assertSessionId(args.session_id);
       try {
-        return { ok: true, data: readSession(cfg, profile, sessionId, resolveLastN(args)) };
+        return { ok: true, data: readSession(cfg, profile, sessionId, args.last_n) };
       } catch (err) {
         if (err instanceof ValidationError) throw err;
         return { ok: false, error: String(err.message ?? err) };

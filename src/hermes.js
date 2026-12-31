@@ -39,7 +39,7 @@ function childEnv(cfg) {
  * opts.timeoutMs overrides cfg.timeoutMs for one call (used by the two
  * auxiliary-LLM subcommands specify/decompose); otherwise the default applies.
  * opts.outMax raises the stdout budget above HERMES_OUT_MAX for calls whose
- * whole answer must be parsed (kanban_list kompakt=true); stderr always keeps
+ * whole answer must be parsed (kanban_list compact=true); stderr always keeps
  * the standard cap. Resolves to { ok, stdout, stderr, code, kind } — never rejects.
  */
 export function runHermes(cfg, profile, args, opts = {}) {

@@ -37,7 +37,7 @@ function fixtureCfg() {
 test("sessions_list returns id, source, times and first task line (newest first)", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
-  const res = await tools.sessions_list({ profil: "alpha" });
+  const res = await tools.sessions_list({ profile: "alpha" });
   assert.equal(res.ok, true);
   assert.deepEqual(res.data.map((s) => s.id), ["s_new", "s_old"]);
   const first = res.data[0];
@@ -50,18 +50,18 @@ test("sessions_list returns id, source, times and first task line (newest first)
 test("sessions_list honours limit and excludes hidden sessions", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
-  const res = await tools.sessions_list({ profil: "alpha", limit: 1 });
+  const res = await tools.sessions_list({ profile: "alpha", limit: 1 });
   assert.equal(res.data.length, 1);
   assert.ok(!res.data.some((s) => s.id === "s_hidden"));
 
-  const bad = await tools.sessions_list({ profil: "alpha", limit: 999 }).catch((e) => e);
+  const bad = await tools.sessions_list({ profile: "alpha", limit: 999 }).catch((e) => e);
   assert.ok(bad.constructor.name === "ValidationError" || bad instanceof Error);
 });
 
 test("session_read returns last N messages chronologically (default 5)", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
-  const res = await tools.session_read({ profil: "alpha", session_id: "s_new" });
+  const res = await tools.session_read({ profile: "alpha", session_id: "s_new" });
   assert.equal(res.ok, true);
   assert.equal(res.data.messages.length, 5);
   assert.deepEqual(
@@ -71,14 +71,14 @@ test("session_read returns last N messages chronologically (default 5)", async (
   assert.equal(res.data.messages[2].text, "m4");
   assert.equal(res.data.messages[2].time, new Date(1900 * 1000).toISOString());
 
-  const two = await tools.session_read({ profil: "alpha", session_id: "s_new", letzte_n: 2 });
+  const two = await tools.session_read({ profile: "alpha", session_id: "s_new", last_n: 2 });
   assert.deepEqual(two.data.messages.map((m) => m.text), ["m5", ""]);
 });
 
 test("session message text truncated at 20000 chars with [truncated]", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
-  const res = await tools.session_read({ profil: "alpha", session_id: "s_new" });
+  const res = await tools.session_read({ profile: "alpha", session_id: "s_new" });
   const toolMsg = res.data.messages.find((m) => m.role === "tool");
   assert.ok(toolMsg.text.startsWith("L".repeat(20000)));
   assert.ok(toolMsg.text.endsWith("[truncated]"));
@@ -87,11 +87,11 @@ test("session message text truncated at 20000 chars with [truncated]", async () 
 test("unknown session and missing store produce clean errors", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
-  const missing = await tools.session_read({ profil: "alpha", session_id: "s_absent" });
+  const missing = await tools.session_read({ profile: "alpha", session_id: "s_absent" });
   assert.equal(missing.ok, false);
   assert.match(missing.error, /not found/);
 
-  const noStore = await tools.sessions_list({ profil: "gamma" });
+  const noStore = await tools.sessions_list({ profile: "gamma" });
   assert.equal(noStore.ok, false);
   assert.match(noStore.error, /no session store/);
 });
@@ -100,7 +100,7 @@ test("session_read validates the session id", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
   await assert.rejects(
-    () => tools.session_read({ profil: "alpha", session_id: "../etc/passwd" }),
+    () => tools.session_read({ profile: "alpha", session_id: "../etc/passwd" }),
     /must match/
   );
 });
@@ -109,7 +109,7 @@ test("real-length session ids (prefix + 64 hex) pass validation", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
   const longId = `local-${"a".repeat(64)}`; // 70 chars, like real Hermes ids
-  const res = await tools.session_read({ profil: "alpha", session_id: longId });
+  const res = await tools.session_read({ profile: "alpha", session_id: longId });
   assert.equal(res.ok, false); // not found — but no ValidationError
   assert.match(res.error, /not found/);
 });
@@ -127,64 +127,21 @@ test("'default' sessions are read from <root>/state.db", async () => {
   });
   const tools = buildTools({ hermesBin: "unused", timeoutMs: 5000, hermesRoot: root });
 
-  const res = await tools.sessions_list({ profil: "default" });
+  const res = await tools.sessions_list({ profile: "default" });
   assert.equal(res.ok, true);
   assert.deepEqual(res.data.map((s) => s.id), ["s_root"]);
   assert.equal(res.data[0].first_task_line, "root line");
 
-  const read = await tools.session_read({ profil: "default", session_id: "s_root" });
+  const read = await tools.session_read({ profile: "default", session_id: "s_root" });
   assert.equal(read.ok, true);
   assert.deepEqual(read.data.messages.map((m) => m.text), ["root line"]);
-});
-
-// Field report: some MCP clients rewrite snake_case argument names to camelCase
-// before sending, so session_id arrives as sessionId and is lost. The handler
-// accepts both spellings; the canonical one stays authoritative.
-
-test("session_read accepts the camelCase aliases sessionId and letzteN", async () => {
-  const { cfg } = fixtureCfg();
-  const tools = buildTools(cfg);
-  const res = await tools.session_read({ profil: "alpha", sessionId: "s_new", letzteN: 2 });
-  assert.equal(res.ok, true);
-  assert.deepEqual(res.data.messages.map((m) => m.text), ["m5", ""]);
-  assert.equal(res.data.session_id, "s_new");
-});
-
-test("session_read: equal canonical and alias spellings agree", async () => {
-  const { cfg } = fixtureCfg();
-  const tools = buildTools(cfg);
-  const res = await tools.session_read({ profil: "alpha", session_id: "s_new", sessionId: "s_new", letzte_n: 1, letzteN: 1 });
-  assert.equal(res.ok, true);
-  assert.deepEqual(res.data.messages.map((m) => m.text), [""]);
-});
-
-test("session_read: conflicting spellings are refused instead of guessed", async () => {
-  const { cfg } = fixtureCfg();
-  const tools = buildTools(cfg);
-  await assert.rejects(
-    () => tools.session_read({ profil: "alpha", session_id: "s_new", sessionId: "s_old" }),
-    /session_id and sessionId disagree/
-  );
-  await assert.rejects(
-    () => tools.session_read({ profil: "alpha", session_id: "s_new", letzte_n: 2, letzteN: 3 }),
-    /letzte_n and letzteN disagree/
-  );
-});
-
-test("session_read: a malformed alias still trips the id pattern", async () => {
-  const { cfg } = fixtureCfg();
-  const tools = buildTools(cfg);
-  await assert.rejects(
-    () => tools.session_read({ profil: "alpha", sessionId: "../etc/passwd" }),
-    /must match/
-  );
 });
 
 test("session_read with no spelling at all still names session_id", async () => {
   const { cfg } = fixtureCfg();
   const tools = buildTools(cfg);
   await assert.rejects(
-    () => tools.session_read({ profil: "alpha" }),
+    () => tools.session_read({ profile: "alpha" }),
     /session_id must match/
   );
 });

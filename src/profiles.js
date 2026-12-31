@@ -72,7 +72,7 @@ export function profileExists(cfg, name) {
 }
 
 // Read-only listing of every profile that exists in the configured Hermes root.
-// Names that would not pass the `profil` parameter's own pattern are skipped (they
+// Names that would not pass the `profile` parameter's own pattern are skipped (they
 // could never be used in a call), and so is a directory named "default" under
 // profiles/, which Hermes does not serve.
 export function listProfiles(cfg, nameRe) {

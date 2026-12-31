@@ -73,7 +73,7 @@ test("handshake exposes exactly the twenty-eight tools", async () => {
       ]
     );
 
-    const listed = await client.callTool({ name: "kanban_list", arguments: { profil: "alpha" } });
+    const listed = await client.callTool({ name: "kanban_list", arguments: { profile: "alpha" } });
     assert.notEqual(listed.isError, true);
     assert.match(listed.content[0].text, /t_1/);
 
@@ -83,33 +83,33 @@ test("handshake exposes exactly the twenty-eight tools", async () => {
     assert.deepEqual(JSON.parse(found.content[0].text).profiles, ["default", "alpha"]);
 
     // A profile that does not exist is refused with the exact error text.
-    const denied = await client.callTool({ name: "kanban_list", arguments: { profil: "beta" } });
+    const denied = await client.callTool({ name: "kanban_list", arguments: { profile: "beta" } });
     assert.equal(denied.isError, true);
     assert.match(denied.content[0].text, /unknown profile 'beta'/);
 
     // A profile created after the server started is usable without a restart.
     addProfile(root, "gamma");
-    const late = await client.callTool({ name: "kanban_list", arguments: { profil: "gamma" } });
+    const late = await client.callTool({ name: "kanban_list", arguments: { profile: "gamma" } });
     assert.notEqual(late.isError, true);
     assert.match(late.content[0].text, /t_1/);
 
     // Malformed profile names never reach hermes.
-    const malformed = await client.callTool({ name: "kanban_list", arguments: { profil: "-x" } });
+    const malformed = await client.callTool({ name: "kanban_list", arguments: { profile: "-x" } });
     assert.equal(malformed.isError, true);
 
     const badStatus = await client.callTool({
       name: "kanban_set_status",
-      arguments: { profil: "alpha", id: "t_1", status: "archived" }
+      arguments: { profile: "alpha", id: "t_1", status: "archived" }
     });
     assert.equal(badStatus.isError, true);
 
     // The lifecycle tools are driven end-to-end over stdio as well.
-    const noGrund = await client.callTool({ name: "kanban_request_changes", arguments: { profil: "alpha", id: "t_1" } });
-    assert.equal(noGrund.isError, true); // zod requires the reason
+    const noReason = await client.callTool({ name: "kanban_request_changes", arguments: { profile: "alpha", id: "t_1" } });
+    assert.equal(noReason.isError, true); // zod requires the reason
 
     const reopened = await client.callTool({
       name: "kanban_reopen_review",
-      arguments: { profil: "alpha", id: "t_1", grund: "- needs work" }
+      arguments: { profile: "alpha", id: "t_1", reason: "- needs work" }
     });
     assert.notEqual(reopened.isError, true);
     assert.match(reopened.content[0].text, /^stub ok /);
@@ -117,7 +117,7 @@ test("handshake exposes exactly the twenty-eight tools", async () => {
 
     const badAssignee = await client.callTool({
       name: "kanban_reassign",
-      arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "--x" }
+      arguments: { profile: "alpha", id: "t_1", assignee: "--x" }
     });
     assert.equal(badAssignee.isError, true);
 
@@ -125,32 +125,32 @@ test("handshake exposes exactly the twenty-eight tools", async () => {
     // passes the extra ids as repeated positionals (the kanban stub echoes them).
     const dupBulk = await client.callTool({
       name: "kanban_archive",
-      arguments: { profil: "alpha", id: "t_1", weitere_ids: ["t_2", "t_2"] }
+      arguments: { profile: "alpha", id: "t_1", extra_ids: ["t_2", "t_2"] }
     });
     assert.equal(dupBulk.isError, true);
 
     const bulk = await client.callTool({
       name: "kanban_archive",
-      arguments: { profil: "alpha", id: "t_1", weitere_ids: ["t_2"] }
+      arguments: { profile: "alpha", id: "t_1", extra_ids: ["t_2"] }
     });
     assert.notEqual(bulk.isError, true);
     assert.match(bulk.content[0].text, /"archive","--","t_1","t_2"/);
 
     // The read-only views reach hermes over stdio and pass its JSON through.
-    const stats = await client.callTool({ name: "kanban_stats", arguments: { profil: "alpha" } });
+    const stats = await client.callTool({ name: "kanban_stats", arguments: { profile: "alpha" } });
     assert.notEqual(stats.isError, true);
     assert.match(stats.content[0].text, /by_status/);
 
-    // kanban_log's letzte_n bounds are enforced by the MCP schema itself.
-    const badTail = await client.callTool({ name: "kanban_log", arguments: { profil: "alpha", id: "t_1", letzte_n: 0 } });
+    // kanban_log's last_n bounds are enforced by the MCP schema itself.
+    const badTail = await client.callTool({ name: "kanban_log", arguments: { profile: "alpha", id: "t_1", last_n: 0 } });
     assert.equal(badTail.isError, true);
 
     // kanban_list gains filters and a compact mode; the sort enum is enforced
     // by the MCP schema before any hermes call.
-    const compact = await client.callTool({ name: "kanban_list", arguments: { profil: "alpha", kompakt: true } });
+    const compact = await client.callTool({ name: "kanban_list", arguments: { profile: "alpha", compact: true } });
     assert.notEqual(compact.isError, true);
     assert.match(compact.content[0].text, /t_1/);
-    const badSort = await client.callTool({ name: "kanban_list", arguments: { profil: "alpha", sortierung: "newest" } });
+    const badSort = await client.callTool({ name: "kanban_list", arguments: { profile: "alpha", sort: "newest" } });
     assert.equal(badSort.isError, true);
   } finally {
     await client.close();
@@ -167,10 +167,10 @@ test("write tools always return exactly one non-empty text entry over MCP", asyn
   const talking = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
   try {
     for (const call of [
-      { name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hello" } },
-      { name: "kanban_link", arguments: { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" } },
-      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } },
-      { name: "kanban_unblock", arguments: { profil: "alpha", id: "t_1" } }
+      { name: "kanban_comment", arguments: { profile: "alpha", id: "t_1", text: "hello" } },
+      { name: "kanban_link", arguments: { profile: "alpha", parent_id: "t_p", child_id: "t_c" } },
+      { name: "kanban_set_status", arguments: { profile: "alpha", id: "t_1", status: "done" } },
+      { name: "kanban_unblock", arguments: { profile: "alpha", id: "t_1" } }
     ]) {
       const res = await talking.callTool(call);
       assert.notEqual(res.isError, true, `${call.name} errored`);
@@ -186,12 +186,12 @@ test("write tools always return exactly one non-empty text entry over MCP", asyn
   const silent = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "empty") });
   try {
     for (const call of [
-      { name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hello" } },
-      { name: "kanban_link", arguments: { profil: "alpha", eltern_id: "t_p", kind_id: "t_c" } },
-      { name: "kanban_assign", arguments: { profil: "alpha", id: "t_1", zugewiesen_an: "beta" } },
-      { name: "kanban_edit", arguments: { profil: "alpha", id: "t_1", titel: "new" } },
-      { name: "kanban_set_status", arguments: { profil: "alpha", id: "t_1", status: "done" } },
-      { name: "kanban_unblock", arguments: { profil: "alpha", id: "t_1" } }
+      { name: "kanban_comment", arguments: { profile: "alpha", id: "t_1", text: "hello" } },
+      { name: "kanban_link", arguments: { profile: "alpha", parent_id: "t_p", child_id: "t_c" } },
+      { name: "kanban_assign", arguments: { profile: "alpha", id: "t_1", assignee: "beta" } },
+      { name: "kanban_edit", arguments: { profile: "alpha", id: "t_1", title: "new" } },
+      { name: "kanban_set_status", arguments: { profile: "alpha", id: "t_1", status: "done" } },
+      { name: "kanban_unblock", arguments: { profile: "alpha", id: "t_1" } }
     ]) {
       const res = await silent.callTool(call);
       assert.notEqual(res.isError, true, `${call.name} errored`);
@@ -213,7 +213,7 @@ test("parked creation and release build the expected hermes calls over MCP", asy
     // Parked with an assignee: triage keeps the dispatcher away.
     const parked = await client.callTool({
       name: "kanban_create",
-      arguments: { profil: "alpha", titel: "later", zugewiesen_an: "alpha", startstatus: "triage" }
+      arguments: { profile: "alpha", title: "later", assignee: "alpha", initial_status: "triage" }
     });
     assert.notEqual(parked.isError, true);
     const argv = JSON.parse(parked.content[0].text).argv;
@@ -222,28 +222,28 @@ test("parked creation and release build the expected hermes calls over MCP", asy
     // Flesh out, then release via promote.
     const edited = await client.callTool({
       name: "kanban_edit",
-      arguments: { profil: "alpha", id: "t_new", beschreibung: "full spec" }
+      arguments: { profile: "alpha", id: "t_new", body: "full spec" }
     });
     assert.notEqual(edited.isError, true);
 
     const released = await client.callTool({
       name: "kanban_set_status",
-      arguments: { profil: "alpha", id: "t_new", status: "ready" }
+      arguments: { profile: "alpha", id: "t_new", status: "ready" }
     });
     assert.notEqual(released.isError, true);
 
     // A 'dir' workspace with a non-existent path is refused before hermes runs.
     const badDir = await client.callTool({
       name: "kanban_create",
-      arguments: { profil: "alpha", titel: "t", arbeitsbereich: "dir", pfad: "/definitely/not/here" }
+      arguments: { profile: "alpha", title: "t", workspace: "dir", path: "/definitely/not/here" }
     });
     assert.equal(badDir.isError, true);
     assert.match(badDir.content[0].text, /does not exist/);
 
-    // startstatus 'todo' is refused with guidance.
+    // initial_status 'todo' is refused with guidance.
     const badTodo = await client.callTool({
       name: "kanban_create",
-      arguments: { profil: "alpha", titel: "t", startstatus: "todo" }
+      arguments: { profile: "alpha", title: "t", initial_status: "todo" }
     });
     assert.equal(badTodo.isError, true);
     assert.match(badTodo.content[0].text, /'todo'/);
@@ -260,21 +260,21 @@ test("scheduled parking and triage release work over MCP", async () => {
     // Two-step parking lands ok and reports the read-back status.
     const parked = await client.callTool({
       name: "kanban_create",
-      arguments: { profil: "alpha", titel: "later", startstatus: "scheduled", grund: "wait" }
+      arguments: { profile: "alpha", title: "later", initial_status: "scheduled", reason: "wait" }
     });
     assert.notEqual(parked.isError, true);
     assert.match(parked.content[0].text, /resulting status/);
 
-    // grund without startstatus 'scheduled' is rejected at the MCP level.
-    const badGrund = await client.callTool({
+    // reason without initial_status 'scheduled' is rejected at the MCP level.
+    const badReason = await client.callTool({
       name: "kanban_create",
-      arguments: { profil: "alpha", titel: "t", grund: "why" }
+      arguments: { profile: "alpha", title: "t", reason: "why" }
     });
-    assert.equal(badGrund.isError, true);
+    assert.equal(badReason.isError, true);
 
     // The triage release tools reach hermes and pass its answer through.
     for (const name of ["kanban_specify", "kanban_decompose"]) {
-      const res = await client.callTool({ name, arguments: { profil: "alpha", id: "t_1" } });
+      const res = await client.callTool({ name, arguments: { profile: "alpha", id: "t_1" } });
       assert.notEqual(res.isError, true);
       assert.match(res.content[0].text, /^stub ok /);
     }
@@ -292,7 +292,7 @@ test("the board parameter reaches the CLI before the subcommand", async () => {
   try {
     const res = await client.callTool({
       name: "kanban_comment",
-      arguments: { profil: "alpha", id: "t_1", text: "hallo", board: "proj-x" }
+      arguments: { profile: "alpha", id: "t_1", text: "hallo", board: "proj-x" }
     });
     assert.notEqual(res.isError, true);
     const argv = JSON.parse(res.content[0].text).argv;
@@ -301,14 +301,14 @@ test("the board parameter reaches the CLI before the subcommand", async () => {
 
     // Without board the argv stays exactly as it was.
     const plain = await client.callTool({
-      name: "kanban_comment", arguments: { profil: "alpha", id: "t_1", text: "hallo" }
+      name: "kanban_comment", arguments: { profile: "alpha", id: "t_1", text: "hallo" }
     });
     assert.deepEqual(JSON.parse(plain.content[0].text).argv,
       ["-p", "alpha", "kanban", "comment", "--", "t_1", "hallo"]);
 
     // A malformed slug is blocked by the schema before anything spawns.
     const bad = await client.callTool({
-      name: "kanban_stats", arguments: { profil: "alpha", board: "../evil" }
+      name: "kanban_stats", arguments: { profile: "alpha", board: "../evil" }
     });
     assert.equal(bad.isError, true);
 
@@ -321,8 +321,8 @@ test("the board parameter reaches the CLI before the subcommand", async () => {
       const props = def.inputSchema?.properties ?? {};
       assert.equal(props.board, undefined, name);
     }
-    const withBoard = await client.callTool({ name: "sessions_list", arguments: { profil: "alpha", board: "x" } });
-    const withoutBoard = await client.callTool({ name: "sessions_list", arguments: { profil: "alpha" } });
+    const withBoard = await client.callTool({ name: "sessions_list", arguments: { profile: "alpha", board: "x" } });
+    const withoutBoard = await client.callTool({ name: "sessions_list", arguments: { profile: "alpha" } });
     assert.deepEqual(withBoard, withoutBoard); // the stray key changes nothing
   } finally {
     await client.close();
@@ -335,20 +335,20 @@ test("kanban_set_model over the wire: set, clear, and provider-only refusal", as
   const client = await connect({ HKM_HERMES_HOME: root, HKM_HERMES_BIN: stubBin(stageStubs(), "kanban") });
   try {
     const set = await client.callTool({
-      name: "kanban_set_model", arguments: { profil: "alpha", id: "t_1", modell: "gpt-5", anbieter: "openrouter" }
+      name: "kanban_set_model", arguments: { profile: "alpha", id: "t_1", model: "gpt-5", provider: "openrouter" }
     });
     assert.notEqual(set.isError, true);
     assert.match(set.content[0].text, /^stub ok .*set-model/);
 
-    const cleared = await client.callTool({ name: "kanban_set_model", arguments: { profil: "alpha", id: "t_1" } });
+    const cleared = await client.callTool({ name: "kanban_set_model", arguments: { profile: "alpha", id: "t_1" } });
     assert.notEqual(cleared.isError, true);
 
     // hermes refuses a provider without a model — the server rejects it first.
     const providerOnly = await client.callTool({
-      name: "kanban_set_model", arguments: { profil: "alpha", id: "t_1", anbieter: "openrouter" }
+      name: "kanban_set_model", arguments: { profile: "alpha", id: "t_1", provider: "openrouter" }
     });
     assert.equal(providerOnly.isError, true);
-    assert.match(providerOnly.content[0].text, /anbieter requires modell/);
+    assert.match(providerOnly.content[0].text, /provider requires model/);
   } finally {
     await client.close();
   }
@@ -379,7 +379,7 @@ test("session_read over the wire returns the last n messages for a valid session
   try {
     const res = await client.callTool({
       name: "session_read",
-      arguments: { profil: "alpha", session_id: WIRE_SESSION_ID, letzte_n: 8 }
+      arguments: { profile: "alpha", session_id: WIRE_SESSION_ID, last_n: 8 }
     });
     assert.notEqual(res.isError, true);
     const data = JSON.parse(res.content[0].text);
@@ -397,7 +397,7 @@ test("session_read over the wire accepts the camelCase alias payload", async () 
   try {
     const res = await client.callTool({
       name: "session_read",
-      arguments: { profil: "alpha", sessionId: WIRE_SESSION_ID, letzteN: 8 }
+      arguments: { profile: "alpha", sessionId: WIRE_SESSION_ID, lastN: 8 }
     });
     assert.notEqual(res.isError, true);
     const data = JSON.parse(res.content[0].text);
@@ -413,7 +413,7 @@ test("session_read without any session id spelling still fails on session_id", a
   try {
     // Before the alias keys existed this call failed with the SDK's -32602
     // naming session_id; the handler-side rule must keep naming it.
-    const res = await client.callTool({ name: "session_read", arguments: { profil: "alpha" } });
+    const res = await client.callTool({ name: "session_read", arguments: { profile: "alpha" } });
     assert.equal(res.isError, true);
     assert.match(res.content[0].text, /session_id/);
   } finally {

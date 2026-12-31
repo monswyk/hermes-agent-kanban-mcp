@@ -91,7 +91,7 @@ export function listSessions(cfg, profile, limitRaw) {
 }
 
 export function readSession(cfg, profile, sessionId, lastNRaw) {
-  const lastN = assertInt(lastNRaw, 1, MAX_LAST_N, DEFAULT_LAST_N, "letzte_n");
+  const lastN = assertInt(lastNRaw, 1, MAX_LAST_N, DEFAULT_LAST_N, "last_n");
   const db = openStoreRo(cfg, profile);
   try {
     const found = db.prepare("SELECT id FROM sessions WHERE id=?").get(sessionId);

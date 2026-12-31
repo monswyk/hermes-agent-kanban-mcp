@@ -10,6 +10,28 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-31
+
+### Changed
+
+- All tool arguments now have English names that follow the hermes CLI
+  (`profil` → `profile`, `titel` → `title`, `beschreibung` → `body`,
+  `zugewiesen_an` → `assignee`, `eltern` → `parents`, …). The README lists every
+  pair under "Argument names". Validation errors name the new arguments.
+- camelCase spellings are accepted by every tool, not only by `session_read`.
+  `sessionId` and `letzteN` keep working but are no longer listed in the
+  published schema, and `session_id` is marked as required there.
+
+### Deprecated
+
+- The German argument names of 0.1.x and 0.2.x. They are still translated to the
+  new names, but are no longer part of the published schemas and will be removed
+  no earlier than 1.0.0.
+
+### Fixed
+
+- The README stated an outdated test count.
+
 ## 0.2.1 - 2026-12-31
 
 ### Fixed

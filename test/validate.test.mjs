@@ -84,9 +84,9 @@ test("set-status list is exactly the seven fixed statuses", () => {
 test("start-status and workspace lists match what hermes create offers", () => {
   assert.deepEqual(START_STATUSES, ["triage", "blocked", "scheduled", "todo"]);
   assert.deepEqual(WORKSPACE_KINDS, ["scratch", "worktree", "dir"]);
-  assert.equal(assertChoice("triage", START_STATUSES, "startstatus"), "triage");
+  assert.equal(assertChoice("triage", START_STATUSES, "initial_status"), "triage");
   for (const bad of ["ready", "running", "", "TRIAGE"]) {
-    assert.throws(() => assertChoice(bad, START_STATUSES, "startstatus"), ValidationError);
+    assert.throws(() => assertChoice(bad, START_STATUSES, "initial_status"), ValidationError);
   }
 });
 
@@ -99,9 +99,9 @@ test("workspace path: absolute only, no '..' segments, length capped", () => {
 });
 
 test("text limits: title 200, body/comment 10000", () => {
-  assert.equal(assertRequiredText("x".repeat(200), 200, "titel").length, 200);
-  assert.throws(() => assertRequiredText("x".repeat(201), 200, "titel"), ValidationError);
-  assert.throws(() => assertRequiredText("", 200, "titel"), ValidationError);
+  assert.equal(assertRequiredText("x".repeat(200), 200, "title").length, 200);
+  assert.throws(() => assertRequiredText("x".repeat(201), 200, "title"), ValidationError);
+  assert.throws(() => assertRequiredText("", 200, "title"), ValidationError);
   assert.equal(assertText("y".repeat(10000), 10000, "text").length, 10000);
   assert.throws(() => assertText("y".repeat(10001), 10000, "text"), ValidationError);
   assert.equal(assertText(undefined, 10000, "text"), undefined);
@@ -134,8 +134,8 @@ test("bulk ids: pattern per entry, cap at 50, no duplicates", () => {
 });
 
 test("bulk ids: primary-id repeat is refused with the id named", () => {
-  assert.deepEqual(assertBulkIds(["t_2", "t_3"], "weitere_ids", "t_1"), ["t_2", "t_3"]);
-  assert.throws(() => assertBulkIds(["t_2", "t_1"], "weitere_ids", "t_1"), /must not repeat the primary id 't_1'/);
+  assert.deepEqual(assertBulkIds(["t_2", "t_3"], "extra_ids", "t_1"), ["t_2", "t_3"]);
+  assert.throws(() => assertBulkIds(["t_2", "t_1"], "extra_ids", "t_1"), /must not repeat the primary id 't_1'/);
 
   // Non-array values are refused, not iterated over.
   for (const bad of ["t_2", { a: 1 }, 7, null]) {
@@ -148,9 +148,9 @@ test("list sort enum matches the --sort choices in hermes kanban list --help", (
     "assignee", "completed-desc", "created", "created-desc",
     "priority", "priority-desc", "status", "title", "updated"
   ]);
-  for (const s of LIST_SORTS) assert.equal(assertChoice(s, LIST_SORTS, "sortierung"), s);
+  for (const s of LIST_SORTS) assert.equal(assertChoice(s, LIST_SORTS, "sort"), s);
   for (const bad of ["completed", "created-asc", "PRIORITY", "", "id"]) {
-    assert.throws(() => assertChoice(bad, LIST_SORTS, "sortierung"), ValidationError);
+    assert.throws(() => assertChoice(bad, LIST_SORTS, "sort"), ValidationError);
   }
 });
 
@@ -159,11 +159,11 @@ test("log tail bounds: default and maximum are usable integer ranges", () => {
   assert.ok(Number.isInteger(LOG_LINES_DEFAULT) && LOG_LINES_DEFAULT >= 1);
   assert.ok(Number.isInteger(LOG_LINES_MAX) && LOG_LINES_MAX >= LOG_LINES_DEFAULT);
   // Omitted -> default; at both bounds -> accepted; outside -> refused.
-  assert.equal(assertInt(undefined, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), LOG_LINES_DEFAULT);
-  assert.equal(assertInt(1, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), 1);
-  assert.equal(assertInt(LOG_LINES_MAX, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), LOG_LINES_MAX);
+  assert.equal(assertInt(undefined, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "last_n"), LOG_LINES_DEFAULT);
+  assert.equal(assertInt(1, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "last_n"), 1);
+  assert.equal(assertInt(LOG_LINES_MAX, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "last_n"), LOG_LINES_MAX);
   for (const bad of [0, -5, LOG_LINES_MAX + 1, 1.5, "20"]) {
-    assert.throws(() => assertInt(bad, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "letzte_n"), ValidationError);
+    assert.throws(() => assertInt(bad, 1, LOG_LINES_MAX, LOG_LINES_DEFAULT, "last_n"), ValidationError);
   }
 });
 
@@ -216,24 +216,24 @@ test("duration: bare form is whole seconds only; suffixed form must floor to >= 
 test("priority, retries and goal turns are plain bounded integers", () => {
   // Bounds are constants; the handlers apply them via assertInt.
   assert.ok(PRIORITY_MIN < 0 && PRIORITY_MAX > 0);
-  assert.equal(assertInt(3, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), 3);
-  assert.throws(() => assertInt(PRIORITY_MAX + 1, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), ValidationError);
-  assert.throws(() => assertInt(1.5, PRIORITY_MIN, PRIORITY_MAX, undefined, "prioritaet"), ValidationError);
+  assert.equal(assertInt(3, PRIORITY_MIN, PRIORITY_MAX, undefined, "priority"), 3);
+  assert.throws(() => assertInt(PRIORITY_MAX + 1, PRIORITY_MIN, PRIORITY_MAX, undefined, "priority"), ValidationError);
+  assert.throws(() => assertInt(1.5, PRIORITY_MIN, PRIORITY_MAX, undefined, "priority"), ValidationError);
   // hermes refuses --max-retries below 1 itself; RETRIES_MIN mirrors that.
   assert.equal(RETRIES_MIN, 1);
-  assert.equal(assertInt(RETRIES_MIN, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen"), 1);
-  assert.throws(() => assertInt(0, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen"), ValidationError);
-  assert.throws(() => assertInt(-1, RETRIES_MIN, RETRIES_MAX, undefined, "max_wiederholungen"), ValidationError);
-  assert.equal(assertInt(1, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden"), 1);
-  assert.throws(() => assertInt(0, 1, GOAL_TURNS_MAX, undefined, "ziel_max_runden"), ValidationError);
+  assert.equal(assertInt(RETRIES_MIN, RETRIES_MIN, RETRIES_MAX, undefined, "max_retries"), 1);
+  assert.throws(() => assertInt(0, RETRIES_MIN, RETRIES_MAX, undefined, "max_retries"), ValidationError);
+  assert.throws(() => assertInt(-1, RETRIES_MIN, RETRIES_MAX, undefined, "max_retries"), ValidationError);
+  assert.equal(assertInt(1, 1, GOAL_TURNS_MAX, undefined, "goal_max_turns"), 1);
+  assert.throws(() => assertInt(0, 1, GOAL_TURNS_MAX, undefined, "goal_max_turns"), ValidationError);
 });
 
 test("model and provider names: no leading dash, no spaces, real ids pass", () => {
   for (const ok of ["claude-sonnet-4.5", "gpt-5", "openrouter/qwen/qwen3-235b", "llama3.2:3b", "none", "provider-x"]) {
-    assert.equal(assertModelName(ok, "modell"), ok);
+    assert.equal(assertModelName(ok, "model"), ok);
   }
   for (const bad of ["", "-x", "--model", "a b", "x".repeat(201), 7, null, undefined]) {
-    assert.throws(() => assertModelName(bad, "modell"), ValidationError);
+    assert.throws(() => assertModelName(bad, "model"), ValidationError);
   }
 });
 
@@ -266,7 +266,7 @@ test("git ref: the check-ref-format rules an argv-safe branch must satisfy", () 
   }
 });
 
-test("metadaten: plain non-empty JSON object, serialized-size capped", () => {
+test("metadata: plain non-empty JSON object, serialized-size capped", () => {
   assert.equal(assertMetadata({ a: 1 }), '{"a":1}');
   assert.equal(assertMetadata({ nested: { list: [1, "two", null] } }), '{"nested":{"list":[1,"two",null]}}');
   // Not an object, an array, null, or empty: refused with a clear message.

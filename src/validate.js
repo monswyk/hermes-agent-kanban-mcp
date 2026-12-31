@@ -41,7 +41,7 @@ export const LIST_SORTS = [
 ];
 
 // Tail bounds for kanban_log: how many lines of a worker log the tool returns
-// at most (default when letzte_n is omitted, and the highest accepted value).
+// at most (default when last_n is omitted, and the highest accepted value).
 // On top of that hermes' own --tail caps bytes — it gets HERMES_OUT_MAX — so a
 // line count beyond what fits in that byte window simply yields fewer lines.
 export const LOG_LINES_DEFAULT = 200;
@@ -95,7 +95,7 @@ export function assertSkills(value, label = "skills") {
 export const DURATION_RE = /^(?:[0-9]+|[0-9]+(?:\.[0-9]+)?[smhd])$/;
 const DURATION_UNITS = { s: 1, m: 60, h: 3600, d: 86400 };
 
-export function assertDuration(value, label = "max_laufzeit") {
+export function assertDuration(value, label = "max_runtime") {
   if (typeof value === "number") {
     if (!Number.isInteger(value) || value < 1) {
       fail(`${label} as a number must be a positive whole number of seconds`);
@@ -144,7 +144,7 @@ export function assertModelName(value, label) {
 // 'none' and 'null' the same way and never stores them as a model name. Two of
 // hermes' clear words are deliberately NOT accepted here: the empty string
 // reads as an unfinished argument, and a bare '-' is never a valid value for
-// this server — omitting modell is the documented way to clear.
+// this server — omitting model is the documented way to clear.
 const MODEL_CLEAR_WORDS = new Set(["none", "null"]);
 
 export function isModelClearWord(value) {
@@ -156,7 +156,7 @@ export function isModelClearWord(value) {
 export const CONTRACT_RE =
   /^(local-only|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+|https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*)$/;
 
-export function assertContract(value, label = "abschlussvertrag") {
+export function assertContract(value, label = "completion_contract") {
   if (typeof value !== "string" || !CONTRACT_RE.test(value)) {
     fail(`${label} must be 'local-only', OWNER/REPO, or an exact https://github.com/OWNER/REPO/pull/N URL`);
   }
@@ -192,12 +192,12 @@ export function assertGitRef(value, label = "branch") {
   return value;
 }
 
-// metadaten for kanban_edit (hermes edit --metadata): a plain JSON object
+// metadata for kanban_edit (hermes edit --metadata): a plain JSON object
 // stored on the latest completed run. It travels as ONE argv token, so its
 // serialized form is size-capped. Returns the JSON string that goes into argv.
 export const METADATA_MAX = 20000;
 
-export function assertMetadata(value, label = "metadaten") {
+export function assertMetadata(value, label = "metadata") {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     fail(`${label} must be a plain JSON object`);
   }
@@ -229,7 +229,7 @@ export const TITLE_MAX = 200;
 export const TEXT_MAX = 10000; // description / comment body
 export const PATH_MAX = 4096; // workspace directory path
 export const HERMES_OUT_MAX = 50000; // per hermes call, stdout and stderr each
-// kanban_list kompakt=true needs the whole JSON array in memory to trim it —
+// kanban_list compact=true needs the whole JSON array in memory to trim it —
 // full rows with card bodies routinely exceed HERMES_OUT_MAX on a busy board.
 // The compact answer itself stays small, so only the internal read budget is
 // raised for that one call; it must stay below runHermes' 8 MiB maxBuffer.
@@ -252,7 +252,7 @@ export function assertChoice(value, allowed, label) {
 
 export function assertProfile(value) {
   if (typeof value !== "string" || !PROFILE_RE.test(value)) {
-    fail("profil must match ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$");
+    fail("profile must match ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$");
   }
   return value;
 }
@@ -271,45 +271,25 @@ export function assertSessionId(value) {
   return value;
 }
 
-// Some MCP clients rewrite snake_case argument names to camelCase before
-// sending; the rewritten key then arrives instead of the canonical one.
-// The underscore spelling stays authoritative, the camelCase spelling is
-// accepted as an alias, and two spellings that disagree are refused instead
-// of guessed. (Card t_6763e7b7: session_id lost as sessionId -> -32602.)
-function pickSpelling(canonical, alias, canonicalName, aliasName) {
-  if (canonical !== undefined && alias !== undefined && canonical !== alias) {
-    fail(`${canonicalName} and ${aliasName} disagree; send one spelling only`);
-  }
-  return canonical !== undefined ? canonical : alias;
-}
-
-export function resolveSessionId(args) {
-  return assertSessionId(pickSpelling(args.session_id, args.sessionId, "session_id", "sessionId"));
-}
-
-export function resolveLastN(args) {
-  return pickSpelling(args.letzte_n, args.letzteN, "letzte_n", "letzteN");
-}
-
 export function assertStatus(value, allowed = SET_STATUSES) {
   return assertChoice(value, allowed, "status");
 }
 
 // Tenant namespace for list filtering: free text in hermes, but it still rides
 // into argv as an option value — the shared option-word rules apply.
-export function assertTenant(value, label = "mandant") {
+export function assertTenant(value, label = "tenant") {
   return assertOptionWord(value, label, TENANT_MAX);
 }
 
 // Idempotency key for kanban_create: same shape rules as a tenant value.
-export function assertKey(value, label = "idempotenz_schluessel") {
+export function assertKey(value, label = "idempotency_key") {
   return assertOptionWord(value, label, KEY_MAX);
 }
 
 // String-shape checks for a workspace directory path; the existence check runs
 // in tools.js right before the call. Absolute only, no ".." segment anywhere:
 // hermes would otherwise accept paths that climb out of any intended root.
-export function assertWorkspacePath(value, label = "pfad") {
+export function assertWorkspacePath(value, label = "path") {
   if (typeof value !== "string" || value.length === 0) fail(`${label} must be a non-empty string`);
   if (value.length > PATH_MAX) fail(`${label} exceeds ${PATH_MAX} characters`);
   if (!value.startsWith("/")) fail(`${label} must be an absolute path`);
@@ -347,7 +327,7 @@ export const BULK_IDS_MAX = 50;
 // id pattern (so none can reach argv as an option), the list is capped at
 // BULK_IDS_MAX entries and free of duplicates — including a repeat of
 // primaryId, which would make hermes process the same card twice in one call.
-export function assertBulkIds(value, label = "weitere_ids", primaryId = undefined) {
+export function assertBulkIds(value, label = "extra_ids", primaryId = undefined) {
   if (!Array.isArray(value)) fail(`${label} must be an array of task ids`);
   if (value.length > BULK_IDS_MAX) fail(`${label} holds at most ${BULK_IDS_MAX} ids`);
   const seen = new Set();

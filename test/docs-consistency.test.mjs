@@ -58,8 +58,8 @@ test("every schema parameter of every tool appears in its README section", () =>
     const body = byName.get(def.name);
     const inherited = /Same arguments as/.test(body);
     for (const key of Object.keys(def.shape)) {
-      if (inherited && !["profil"].includes(key)) continue; // body defers to the sibling section
-      assert.ok(body.includes(`\`${key}\``) || key === "profil", `${def.name}: parameter \`${key}\` undocumented`);
+      if (inherited && !["profile"].includes(key)) continue; // body defers to the sibling section
+      assert.ok(body.includes(`\`${key}\``) || key === "profile", `${def.name}: parameter \`${key}\` undocumented`);
     }
     // The board rule is structural: kanban tools all carry it, store tools none.
     assert.equal("board" in def.shape, def.name.startsWith("kanban_"), `${def.name}: board/boardless rule`);
