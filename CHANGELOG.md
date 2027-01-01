@@ -14,6 +14,7 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 - `glama.json`, so the listing on Glama can be claimed by its maintainer.
 - README section "What you can do with it" with the main use cases.
+- README section "Try it on Glama" and the Glama score badge.
 
 ## 0.3.1 - 2026-12-31
 

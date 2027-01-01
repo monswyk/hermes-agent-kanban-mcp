@@ -1,5 +1,7 @@
 # hermes-agent-kanban-mcp
 
+[![hermes-agent-kanban-mcp MCP server](https://glama.ai/mcp/servers/monswyk/hermes-agent-kanban-mcp/badges/score.svg)](https://glama.ai/mcp/servers/monswyk/hermes-agent-kanban-mcp)
+
 An MCP (Model Context Protocol) server over **stdio** that lets any MCP client read and manage the [hermes-agent](https://github.com/nousresearch/hermes-agent) kanban board and browse its session history.
 
 Use it to control Hermes Agent work from Claude Desktop or another MCP client: create tasks, assign them to Hermes workers, follow their runs and logs, and review the results. It needs no dashboard, no open port and no API key.
@@ -16,6 +18,7 @@ Use it to control Hermes Agent work from Claude Desktop or another MCP client: c
   - [Argument names](#argument-names)
 - [Security model](#security-model)
 - [Client setup](#client-setup)
+- [Try it on Glama](#try-it-on-glama)
 - [Limitations and honest notes](#limitations-and-honest-notes)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
@@ -707,6 +710,10 @@ The MCP transport is plain stdio, so the client can start the server through SSH
 `-T` disables pseudo-terminal allocation so the channel stays clean JSON-RPC. The remote command runs through the remote shell, so pass server configuration to the container with `docker exec -e KEY=VALUE …` — a local `"env"` block would only apply to the ssh process itself. All names above are placeholders; substitute your own host, container and paths.
 
 Optionally, one SSH key can serve several servers: in `authorized_keys`, restrict the key line with `command="/path/to/route.sh"` and let that script inspect `$SSH_ORIGINAL_COMMAND` (or a marker argument) to pick which server or container to start. This keeps each client pinned to one entry point while sharing a single key — again, placeholders only; do not reuse names from any real environment in public docs.
+
+## Try it on Glama
+
+The server has a [listing on Glama](https://glama.ai/mcp/servers/monswyk/hermes-agent-kanban-mcp). There you can browse all tools, check the quality score, and start the server in the [MCP Inspector](https://glama.ai/mcp/inspector) before you install it. The sandbox has no Hermes installation, so `profiles_list` returns an empty list there and tools that need a profile fail. For real work, run the server next to your own Hermes install.
 
 ## Limitations and honest notes
 
