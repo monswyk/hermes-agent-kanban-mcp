@@ -2,8 +2,11 @@
 
 An MCP (Model Context Protocol) server over **stdio** that lets any MCP client read and manage the [hermes-agent](https://github.com/nousresearch/hermes-agent) kanban board and browse its session history.
 
+Use it to control Hermes Agent work from Claude Desktop or another MCP client: create tasks, assign them to Hermes workers, follow their runs and logs, and review the results. It needs no dashboard, no open port and no API key.
+
 ## Contents
 
+- [What you can do with it](#what-you-can-do-with-it)
 - [Why this exists](#why-this-exists)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -17,6 +20,15 @@ An MCP (Model Context Protocol) server over **stdio** that lets any MCP client r
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [License](#license)
+
+## What you can do with it
+
+- **Assign tasks to Hermes workers:** create cards, set the assignee, model and priority, and link cards into chains (`kanban_create`, `kanban_assign`, `kanban_link`).
+- **Follow the work:** read worker logs, run history, diagnostics and board statistics (`kanban_log`, `kanban_runs`, `kanban_diagnostics`, `kanban_stats`).
+- **Review results:** request changes, reopen a review, or set a card to done (`kanban_request_changes`, `kanban_reopen_review`, `kanban_set_status`).
+- **Read Hermes Agent session history:** list the sessions of a profile and read their last messages, strictly read-only (`sessions_list`, `session_read`).
+
+It does not chat with Hermes, send messages or answer approvals. Hermes' own `mcp-serve` plugin covers that, and both servers can run side by side.
 
 ## Why this exists
 

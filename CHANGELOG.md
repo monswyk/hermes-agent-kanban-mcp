@@ -10,6 +10,11 @@ lives in [docs/development.md](docs/development.md) (older entries in
 
 ## Unreleased
 
+### Added
+
+- `glama.json`, so the listing on Glama can be claimed by its maintainer.
+- README section "What you can do with it" with the main use cases.
+
 ## 0.3.1 - 2026-12-31
 
 ### Added
